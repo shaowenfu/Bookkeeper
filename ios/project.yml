@@ -1,4 +1,5 @@
 name: Bookkeeper
+# 构建号由 CI 用 Actions 运行编号覆盖
 options:
   bundleIdPrefix: com.shaowenfu
   deploymentTarget:
