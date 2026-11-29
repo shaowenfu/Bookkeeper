@@ -36,7 +36,10 @@ jobs:
 
       - name: Select Xcode
         run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
+          # App Store Connect 要求用最新大版本的 SDK（现在是 iOS 26，Xcode 26+），选机器上最新的正式版 Xcode
+          ls -d /Applications/Xcode*.app
+          XCODE="$(ls -d /Applications/Xcode_[0-9]*.app | grep -vi beta | sort -V | tail -1)"
+          sudo xcode-select -s "$XCODE"
           xcodebuild -version
 
       - name: Generate project
