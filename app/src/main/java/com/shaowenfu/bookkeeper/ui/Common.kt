@@ -2,34 +2,42 @@
 
 package com.shaowenfu.bookkeeper.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shaowenfu.bookkeeper.capture.ScreenReaderService
 import com.shaowenfu.bookkeeper.data.RawEvent
 import com.shaowenfu.bookkeeper.data.Tx
 import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 internal val dayFmt = SimpleDateFormat("M月d日 EEE", Locale.CHINA)
 internal val timeFmt = SimpleDateFormat("HH:mm", Locale.CHINA)
-internal val shortFmt = SimpleDateFormat("M月d日 HH:mm", Locale.CHINA)
+internal val shortFmt = SimpleDateFormat("M月d日 EEE HH:mm", Locale.CHINA)
 internal val fullFmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA)
-
-internal val Green = Color(0xFF2E7D32)
 
 internal fun sourceLabel(s: String) = when (s) {
     ScreenReaderService.TRIGGER_SHORTCUT -> "音量键"
@@ -54,22 +62,22 @@ internal fun necessityLabel(n: String?) = when (n) {
     Tx.NEED -> "必要"
     Tx.WANT -> "可选"
     Tx.WASTE -> "不必要"
-    else -> "未标记"
+    else -> "没盖章"
 }
 
-/** 分类的代表色：首页占比条和账本里的小圆点用同一套 */
+/** 分类的代表色：概览的占比条和图例用同一套，彼此明度不同，不只靠色相区分 */
 internal fun categoryColor(c: String?): Color = when (c) {
-    "餐饮" -> Color(0xFFE08A3C)
-    "交通" -> Color(0xFF3F7FD9)
-    "日用购物" -> Color(0xFF1F8A5B)
-    "数码与软件订阅" -> Color(0xFF7A5BD0)
-    "学习与科研" -> Color(0xFF2A9DA8)
-    "运动" -> Color(0xFF5BA838)
-    "社交与礼物" -> Color(0xFFD45C8C)
-    "住房与生活缴费" -> Color(0xFF8A6E4B)
-    "医疗" -> Color(0xFFD04F4F)
-    "娱乐" -> Color(0xFFB59A16)
-    else -> Color(0xFF8A938C)
+    "餐饮" -> Color(0xFFB8862B)
+    "交通" -> Color(0xFF8C968F)
+    "日用购物" -> Color(0xFF3F7A5E)
+    "数码与软件订阅" -> Color(0xFF7A4B6A)
+    "学习与科研" -> Color(0xFF2F7F8A)
+    "运动" -> Color(0xFF6E8F3A)
+    "社交与礼物" -> Color(0xFFA8527A)
+    "住房与生活缴费" -> Color(0xFF7C6A4E)
+    "医疗" -> Color(0xFFB0574B)
+    "娱乐" -> Color(0xFF9A7BC0)
+    else -> Color(0xFF4C6E94)
 }
 
 /** 净支出：支出减退款，其余方向不算 */
@@ -81,74 +89,127 @@ internal fun net(list: List<Tx>): Long = list.sumOf {
     }
 }
 
+/** 页面标题 */
 @Composable
 internal fun ScreenTitle(title: String, subtitle: String? = null, action: (@Composable () -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(title, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            if (subtitle != null) Text(subtitle, fontSize = 13.sp, color = LocalBk.current.muted)
         }
         action?.invoke()
     }
 }
 
+/** 数字：金额、日期、计数都用窄体数字字 */
+@Composable
+internal fun NumText(text: String, size: TextUnit, modifier: Modifier = Modifier, weight: FontWeight = FontWeight.SemiBold, color: Color = Color.Unspecified) {
+    Text(text, modifier, fontFamily = Num, fontSize = size, fontWeight = weight, color = color, maxLines = 1, softWrap = false)
+}
+
+/** 记账里“总计”下面的红色双线 */
+@Composable
+internal fun TotalRule(modifier: Modifier = Modifier) {
+    val seal = LocalBk.current.seal
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Box(Modifier.fillMaxWidth().height(1.5.dp).background(seal))
+        Box(Modifier.fillMaxWidth().height(1.5.dp).background(seal))
+    }
+}
+
+@Composable
+internal fun Rule(strong: Boolean = false) {
+    val c = LocalBk.current
+    Box(Modifier.fillMaxWidth().height(1.dp).background(if (strong) c.ruleStrong else c.rule))
+}
+
+/**
+ * 印章。整套界面里唯一“用力”的地方：
+ * 不必要 = 实心朱红；可选 = 朱红框；必要 = 蓝墨水框（最安静）。
+ */
+@Composable
+internal fun Stamp(necessity: String, modifier: Modifier = Modifier, size: TextUnit = 15.sp, rotation: Float = -5f) {
+    val c = LocalBk.current
+    val border = if (size.value >= 24f) 3.dp else 2.dp
+    val shape = RoundedCornerShape(if (size.value >= 24f) 8.dp else 5.dp)
+    val (fg, bg, line) = when (necessity) {
+        Tx.WASTE -> Triple(c.slip, c.seal, c.seal)
+        Tx.WANT -> Triple(c.seal, Color.Transparent, c.seal)
+        else -> Triple(c.inkBlue, Color.Transparent, c.inkBlue)
+    }
+    Text(
+        necessityLabel(necessity), color = fg, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black,
+        fontSize = size, letterSpacing = (size.value / 12f).sp, maxLines = 1, softWrap = false,
+        modifier = modifier.rotate(rotation).clip(shape).background(bg).border(border, line, shape)
+            .padding(horizontal = (size.value * 0.42f).dp, vertical = (size.value * 0.12f).dp),
+    )
+}
+
+/** 小票的锯齿边：上下两条撕口 */
+internal object SlipShape : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val tooth = with(density) { 12.dp.toPx() }
+        val depth = with(density) { SLIP_TEETH.toPx() }
+        val n = (size.width / tooth).roundToInt().coerceAtLeast(1)
+        val w = size.width / n
+        val p = Path().apply {
+            moveTo(0f, depth)
+            for (i in 0 until n) { lineTo(w * i + w / 2, 0f); lineTo(w * (i + 1), depth) }
+            lineTo(size.width, size.height - depth)
+            for (i in n - 1 downTo 0) { lineTo(w * i + w / 2, size.height); lineTo(w * i, size.height - depth) }
+            close()
+        }
+        return Outline.Generic(p)
+    }
+}
+
+internal val SLIP_TEETH: Dp = 7.dp
+
+/** 普通的内容块：一张白一点的纸，细线描边 */
 @Composable
 internal fun BkCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
-    val m = modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+    val c = LocalBk.current
+    val shape = RoundedCornerShape(4.dp)
+    val m = modifier.fillMaxWidth().clip(shape).background(c.slip).border(1.dp, c.rule, shape)
         .let { if (onClick != null) it.clickable(onClick = onClick) else it }
         .padding(16.dp)
     Column(m, content = content)
 }
 
-/** 进度 / 占比条 */
+/** 主按钮：墨色实心 */
 @Composable
-internal fun Bar(fraction: Float, color: Color, modifier: Modifier = Modifier) {
-    Box(modifier.height(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceIn(0f, 1f)).clip(CircleShape).background(color))
-    }
+internal fun InkButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) {
+    Button(onClick, modifier.heightIn(min = 48.dp), enabled = enabled, shape = RoundedCornerShape(6.dp), content = content)
 }
 
+/** 次按钮：墨线描边 */
 @Composable
-internal fun Pill(text: String, color: Color) {
-    Text(
-        text, color = color, fontSize = 11.sp, fontWeight = FontWeight.Medium,
-        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(color.copy(alpha = 0.12f)).padding(horizontal = 6.dp, vertical = 1.dp),
+internal fun LineButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) {
+    OutlinedButton(
+        onClick, modifier.heightIn(min = 48.dp), enabled = enabled, shape = RoundedCornerShape(6.dp),
+        border = BorderStroke(1.dp, if (enabled) LocalBk.current.ink else LocalBk.current.ruleStrong), content = content,
     )
 }
 
+/** 文字链接 */
 @Composable
-internal fun TxRow(t: Tx, hasItems: Boolean, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(10.dp).clip(CircleShape).background(categoryColor(t.category)))
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(t.merchant ?: t.app ?: "未知商户", fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                listOfNotNull(
-                    t.category, timeFmt.format(Date(t.occurredAt)), t.app?.takeIf { it != t.merchant },
-                    if (t.direction != "expense") Money.directionLabel(t.direction) else null,
-                    if (t.isAutoDebit) "自动扣费" else null,
-                ).joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (t.needsReview) Pill("待核对", MaterialTheme.colorScheme.error)
-                if (hasItems) Pill("有明细", MaterialTheme.colorScheme.primary)
-                when (t.necessity) {
-                    Tx.WASTE -> Pill("不必要", MaterialTheme.colorScheme.tertiary)
-                    Tx.WANT -> Pill("可选", MaterialTheme.colorScheme.secondary)
-                    else -> {}
-                }
-            }
-        }
-        Text(
-            Money.signed(t.amountCents, t.direction), fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
-            color = if (t.direction == "refund" || t.direction == "income") Green else Color.Unspecified,
-        )
-    }
+internal fun LinkText(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Text(
+        text, color = LocalBk.current.inkBlue, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+        modifier = modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onClick).padding(vertical = 12.dp),
+    )
+}
+
+/** 筛选标签：选中是墨色实心 */
+@Composable
+internal fun Tag(text: String, selected: Boolean, onClick: () -> Unit) {
+    val c = LocalBk.current
+    val shape = RoundedCornerShape(6.dp)
+    Text(
+        text, fontSize = 14.sp, fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+        color = if (selected) c.paper else c.ink, maxLines = 1, softWrap = false,
+        modifier = Modifier.clip(shape).background(if (selected) c.ink else Color.Transparent)
+            .border(1.dp, if (selected) c.ink else c.ruleStrong, shape).clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+    )
 }

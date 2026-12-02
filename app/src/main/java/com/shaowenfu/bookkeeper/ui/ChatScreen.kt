@@ -6,15 +6,17 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Send
+import androidx.compose.foundation.border
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -32,15 +34,15 @@ import com.shaowenfu.bookkeeper.assistant.Agent
 import com.shaowenfu.bookkeeper.data.ChatMessage
 
 private val SUGGESTIONS = listOf(
+    "这个月哪些钱可以不花？",
     "这个月钱都花在哪了？画个图",
-    "哪些开销可以省？给我具体建议",
     "最近 7 天每天花了多少",
     "我在哪些商户花得最多",
-    "餐饮里外卖、食堂、饮品各占多少",
 )
 
 @Composable
 internal fun ChatScreen(vm: MainViewModel, nav: NavState) {
+    val c = LocalBk.current
     val messages by vm.chat.collectAsStateWithLifecycle()
     val busy by vm.chatBusy.collectAsStateWithLifecycle()
     var input by remember { mutableStateOf("") }
@@ -55,48 +57,53 @@ internal fun ChatScreen(vm: MainViewModel, nav: NavState) {
     LaunchedEffect(count) { if (count > 0) listState.animateScrollToItem(count - 1) }
 
     Column(Modifier.fillMaxSize()) {
-        Box(Modifier.padding(horizontal = 16.dp)) {
-            ScreenTitle("助手", "问任何和支出有关的问题，数字都从你的账本里算") {
-                if (messages.isNotEmpty()) TextButton(onClick = { confirmClear = true }) { Text("清空") }
+        Box(Modifier.padding(start = 24.dp, end = 12.dp)) {
+            ScreenTitle("助手") {
+                if (messages.isNotEmpty()) TextButton(onClick = { confirmClear = true }) { Text("清空对话", fontSize = 15.sp, color = c.ink) }
             }
         }
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(), state = listState,
-            contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (messages.isEmpty() && !busy) {
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("可以这样问：", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    Column {
+                        Text("问任何和支出有关的事。\n数字都从你的账本里算。", fontSize = 22.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp, bottom = 16.dp))
+                        Box(Modifier.fillMaxWidth().height(1.5.dp).background(c.ink))
                         SUGGESTIONS.forEach { s ->
-                            Text(
-                                s,
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                    .clickable { vm.ask(s) }.padding(horizontal = 14.dp, vertical = 12.dp),
-                            )
+                            Text(s, Modifier.fillMaxWidth().clickable { vm.ask(s) }.padding(vertical = 15.dp), fontSize = 16.sp)
+                            Rule()
                         }
-                        Text("助手会先在本地账本里查询，再把查到的那部分数据发给 DeepSeek 做解释和画图。",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("助手先在本地账本里查，再把查到的那部分数据发给 DeepSeek 解释和画图。",
+                            fontSize = 12.sp, lineHeight = 18.sp, color = c.muted, modifier = Modifier.padding(top = 12.dp))
                     }
                 }
             }
             items(messages, key = { it.id }) { m -> Bubble(m) }
             if (busy) item(key = "busy") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Text("  正在查账…", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    CircularProgressIndicator(Modifier.size(16.dp), color = c.ink, strokeWidth = 2.dp)
+                    Text("  正在查账", color = c.muted, fontSize = 14.sp)
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
-            OutlinedTextField(
-                input, { input = it }, placeholder = { Text("问问你的支出…") }, maxLines = 4,
-                modifier = Modifier.weight(1f), shape = RoundedCornerShape(24.dp),
-            )
-            IconButton(enabled = input.isNotBlank() && !busy, onClick = { vm.ask(input); input = "" }) {
-                Icon(Icons.Filled.Send, contentDescription = "发送",
-                    tint = if (input.isNotBlank() && !busy) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val shape = RoundedCornerShape(6.dp)
+            Box(
+                Modifier.weight(1f).heightIn(min = 48.dp).clip(shape).background(c.slip).border(1.dp, c.ruleStrong, shape).padding(horizontal = 14.dp, vertical = 13.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (input.isEmpty()) Text("问问你的支出", fontSize = 15.sp, color = c.muted)
+                BasicTextField(input, { input = it }, maxLines = 4, textStyle = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, color = c.ink),
+                    cursorBrush = SolidColor(c.ink), modifier = Modifier.fillMaxWidth())
             }
+            val canSend = input.isNotBlank() && !busy
+            Box(
+                Modifier.size(48.dp).clip(shape).background(if (canSend) c.ink else c.ruleStrong)
+                    .clickable(enabled = canSend, onClickLabel = "发送", role = Role.Button) { vm.ask(input); input = "" },
+                contentAlignment = Alignment.Center,
+            ) { BkIconView(BkIcon.Send, c.paper, 22.dp, 2f) }
         }
     }
 
@@ -111,37 +118,32 @@ internal fun ChatScreen(vm: MainViewModel, nav: NavState) {
     }
 }
 
+/** 我的问题是一块墨色；助手的回答直接写在纸上，不套气泡 */
 @Composable
 private fun Bubble(m: ChatMessage) {
+    val c = LocalBk.current
     val user = m.role == "user"
     var showSql by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (user) Alignment.End else Alignment.Start) {
         if (m.text.isNotBlank()) {
             SelectionContainer {
-                Text(
-                    m.text,
-                    color = when {
-                        m.isError -> MaterialTheme.colorScheme.error
-                        user -> MaterialTheme.colorScheme.onPrimary
-                        else -> MaterialTheme.colorScheme.onSurface
-                    },
-                    modifier = Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(16.dp))
-                        .background(if (user) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLow)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                )
+                if (user) {
+                    Text(
+                        m.text, color = c.paper, fontSize = 15.sp, lineHeight = 22.sp,
+                        modifier = Modifier.widthIn(max = 280.dp).clip(RoundedCornerShape(10.dp, 10.dp, 2.dp, 10.dp)).background(c.ink).padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                } else {
+                    Text(m.text, color = if (m.isError) c.sealText else c.ink, fontSize = 15.sp, lineHeight = 26.sp)
+                }
             }
         }
-        m.html?.let { Spacer(Modifier.height(8.dp)); HtmlCard(it) }
+        m.html?.let { Spacer(Modifier.height(12.dp)); HtmlCard(it) }
         if (!user && m.sql != null) {
-            Text(
-                if (showSql) "收起查询" else "数字是怎么算的",
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.clickable { showSql = !showSql }.padding(horizontal = 6.dp, vertical = 6.dp),
-            )
+            LinkText(if (showSql) "收起查询" else "数字是怎么算的") { showSql = !showSql }
             if (showSql) {
                 SelectionContainer {
-                    Text(m.sql.orEmpty(), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(10.dp))
+                    Text(m.sql.orEmpty(), fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 16.sp, color = c.muted,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(c.slip).border(1.dp, c.rule, RoundedCornerShape(4.dp)).padding(10.dp))
                 }
             }
         }
@@ -154,32 +156,29 @@ private fun Bubble(m: ChatMessage) {
  */
 @Composable
 internal fun HtmlCard(html: String) {
-    val dark = isSystemInDarkTheme()
-    val page = remember(html, dark) { Agent.wrapHtml(html, dark) }
+    val c = LocalBk.current
+    val page = remember(html, c.dark) { Agent.wrapHtml(html, c.dark) }
     var height by remember(html) { mutableIntStateOf(48) }
     var full by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(4.dp)
 
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
+    Column(Modifier.fillMaxWidth().clip(shape).background(c.slip).border(1.dp, c.rule, shape)) {
         Box {
             HtmlWeb(page, Modifier.fillMaxWidth().height(height.dp)) { h -> height = h.coerceIn(48, 640) }
-            Box(Modifier.matchParentSize().clickable { full = true })
+            Box(Modifier.matchParentSize().clickable(onClickLabel = "放大图表") { full = true })
         }
-        Text("点击放大", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.align(Alignment.End).padding(end = 12.dp, bottom = 8.dp))
+        Text("点一下放大", fontSize = 12.sp, color = c.muted, modifier = Modifier.align(Alignment.End).padding(end = 12.dp, bottom = 8.dp))
     }
 
     if (full) {
         Dialog(onDismissRequest = { full = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Surface(Modifier.fillMaxSize().systemBarsPadding(), color = MaterialTheme.colorScheme.background) {
-                Column {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("图表", Modifier.weight(1f).padding(start = 8.dp), fontWeight = FontWeight.SemiBold)
-                        TextButton(onClick = { full = false }) { Text("关闭") }
-                    }
-                    HtmlWeb(page, Modifier.fillMaxSize(), null)
+            Column(Modifier.fillMaxSize().background(c.slip).systemBarsPadding()) {
+                Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("图表", Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    TextButton(onClick = { full = false }) { Text("关闭", fontSize = 15.sp, color = c.ink) }
                 }
+                Rule()
+                HtmlWeb(page, Modifier.fillMaxSize(), null)
             }
         }
     }

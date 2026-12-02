@@ -68,7 +68,8 @@ line_item（一笔交易里的商品明细，不是每笔都有）
    - 是一段可以直接放进 <body> 的 HTML 片段，可以带 <style> 和 <script>；
    - 不能引用任何外部资源（没有网络）：不用 CDN、外链图片、外部字体；图表用内联 SVG 或纯 CSS 画；
    - 宽度按 100% 自适应，手机屏幕宽约 360px；高度尽量控制在 420px 以内；
-   - 颜色用页面已经定义好的 CSS 变量：--fg 文字、--muted 次要文字、--line 分隔线、--card 卡片底色、--accent 主色、--warn 警示色、--c1 到 --c6 图表配色；不要写死背景色，页面会自动适配深色模式；
+   - 颜色用页面已经定义好的 CSS 变量：--fg 文字、--muted 次要文字、--line 分隔线、--card 浅底色、--accent 主色（蓝黑）、--warn 警示色（朱红，只用来标“不必要”或超支）、--c1 到 --c6 图表配色；不要写死背景色，页面会自动适配深色模式；
+   - 风格要素净：直角或很小的圆角，不要阴影、渐变、表情符号；数字用 class="num"，金额右对齐；
    - 数字直接写进 HTML，金额写成“¥12.34”。
 5. 用户问怎么省钱时，要具体到商户、商品或习惯，按“能省多少”排序，给出可执行的建议；不要说教。
 6. 回答简洁，不用 Markdown 标题和表格，可以用短句和换行。
@@ -146,12 +147,13 @@ line_item（一笔交易里的商品明细，不是每笔都有）
 
     /** 把助手给的 HTML 片段包成完整页面：统一字体和配色变量，禁止任何网络请求。 */
     fun wrapHtml(fragment: String, dark: Boolean): String {
+        // 和 App 同一套配色：账本纸、蓝黑墨水、朱红
         val vars = if (dark) {
-            "--fg:#E7E9E4;--muted:#9BA39A;--line:#2E3530;--card:#1B211D;--accent:#5FCB9A;--warn:#F2A65A;" +
-                "--c1:#5FCB9A;--c2:#6CA8F0;--c3:#F2A65A;--c4:#D98BD9;--c5:#E8D36B;--c6:#8E99A8;"
+            "--fg:#E4EAE6;--muted:#9DADA7;--line:#2B3A38;--card:#1C2628;--accent:#A5C2E0;--warn:#E2594D;" +
+                "--c1:#A5C2E0;--c2:#7FC3A2;--c3:#D9A94A;--c4:#C28BB0;--c5:#E2594D;--c6:#9DADA7;"
         } else {
-            "--fg:#1B211D;--muted:#6B746C;--line:#E3E7E1;--card:#F4F6F2;--accent:#1F8A5B;--warn:#C8641B;" +
-                "--c1:#1F8A5B;--c2:#2F6FD0;--c3:#D9822B;--c4:#A04FB0;--c5:#B59A16;--c6:#6B7686;"
+            "--fg:#1B2B3A;--muted:#4A5B57;--line:#C9D8D0;--card:#EEF2EE;--accent:#23415F;--warn:#C8372D;" +
+                "--c1:#23415F;--c2:#3F7A5E;--c3:#B8862B;--c4:#7A4B6A;--c5:#C8372D;--c6:#8C968F;"
         }
         return """<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
@@ -165,6 +167,7 @@ body{padding:12px;overflow-x:hidden}
 svg{max-width:100%;height:auto}
 table{border-collapse:collapse;width:100%}td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left}
 h1,h2,h3{font-size:15px;margin:0 0 8px}
+.num{font-variant-numeric:tabular-nums;font-weight:600}
 </style></head><body>$fragment</body></html>"""
     }
 }

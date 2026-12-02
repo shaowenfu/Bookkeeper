@@ -2,11 +2,29 @@
 
 package com.shaowenfu.bookkeeper.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -40,6 +58,7 @@ private fun monthRange(): MonthRange {
 
 @Composable
 internal fun HomeScreen(vm: MainViewModel, nav: NavState, actions: ScreenActions) {
+    val c = LocalBk.current
     val txs by vm.txs.collectAsStateWithLifecycle()
     val withItems by vm.txIdsWithItems.collectAsStateWithLifecycle()
     val budget by vm.budget.collectAsStateWithLifecycle()
@@ -51,198 +70,253 @@ internal fun HomeScreen(vm: MainViewModel, nav: NavState, actions: ScreenActions
     val expenses = month.filter { it.direction == "expense" }
     val spent = net(month)
     val lastSame = net(txs.filter { it.occurredAt >= r.lastStart && it.occurredAt < r.lastSamePoint })
-    val waste = expenses.filter { it.necessity == Tx.WASTE }.sumOf { it.amountCents }
-    val want = expenses.filter { it.necessity == Tx.WANT }.sumOf { it.amountCents }
-    val untagged = expenses.filter { it.necessity == null }
+    val byNecessity = expenses.groupBy { it.necessity }
+    val untagged = byNecessity[null].orEmpty()
     val byCat = expenses.groupBy { it.category ?: "其他" }.map { (k, v) -> k to v.sumOf { it.amountCents } }.sortedByDescending { it.second }
     val review = txs.filter { it.needsReview }
     // 金额不小、又不知道买了什么的：最值得补明细
     val noItems = expenses.filter { it.id !in withItems && it.amountCents >= 2000 && it.category != "交通" && it.category != "住房与生活缴费" }
         .sortedByDescending { it.amountCents }
     var triage by remember { mutableStateOf(false) }
+    val monthNames = listOf("一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二")
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ScreenTitle("概览", "${Calendar.getInstance().get(Calendar.MONTH) + 1} 月 · 第 ${r.day} 天")
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
+        // 本月支出：这一屏只有这一个大数字
+        Row(Modifier.fillMaxWidth().padding(top = 28.dp), verticalAlignment = Alignment.Bottom) {
+            Text("${monthNames[Calendar.getInstance().get(Calendar.MONTH)]}月支出", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = c.muted, modifier = Modifier.weight(1f))
+            Text("第 ${r.day} 天，共 ${expenses.size} 笔", fontSize = 13.sp, color = c.muted)
+        }
+        val whole = Money.grouped(spent).substringBefore('.')
+        val big = if (whole.length > 6) 60.sp else 84.sp
+        Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.Bottom) {
+            NumText("¥", 30.sp, Modifier.padding(end = 6.dp, bottom = 12.dp), FontWeight.Medium, c.inkBlue)
+            NumText(whole, big)
+            NumText("." + Money.grouped(spent).substringAfter('.'), 40.sp, Modifier.padding(bottom = 8.dp), FontWeight.Medium, c.inkBlue)
+        }
+        TotalRule(Modifier.padding(top = 4.dp))
 
-        // 本月支出 + 预算
-        BkCard {
-            Text("本月支出", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("¥${Money.yuan(spent)}", fontSize = 36.sp, fontWeight = FontWeight.SemiBold)
-            val daily = if (r.day > 0) spent / r.day else 0L
+        val figure = SpanStyle(fontFamily = Num, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+        if (budget > 0) {
+            val left = budget - spent
+            val daysLeft = r.daysInMonth - r.day + 1
             Text(
-                listOfNotNull(
-                    "${expenses.size} 笔", "日均 ¥${Money.yuan(daily)}",
-                    if (lastSame > 0) {
-                        val d = spent - lastSame
-                        if (d >= 0) "比上月同期多 ¥${Money.yuan(d)}" else "比上月同期少 ¥${Money.yuan(-d)}"
-                    } else null,
-                ).joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                buildAnnotatedString {
+                    append("预算 ${Money.grouped(budget).substringBefore('.')}，")
+                    if (left >= 0) {
+                        append("还剩 "); withStyle(figure) { append(Money.grouped(left)) }; append("。\n剩下 $daysLeft 天，每天可花 ")
+                        withStyle(figure.copy(color = c.green)) { append(Money.grouped(left / daysLeft)) }; append("。")
+                    } else {
+                        append("已经超出 "); withStyle(figure.copy(color = c.sealText)) { append(Money.grouped(-left)) }; append("。")
+                    }
+                },
+                fontSize = 15.sp, lineHeight = 26.sp, modifier = Modifier.padding(top = 12.dp),
             )
-            if (budget > 0) {
-                val f = spent.toFloat() / budget
-                val pace = r.day.toFloat() / r.daysInMonth
-                val over = f > pace + 0.05f
-                Spacer(Modifier.height(12.dp))
-                Bar(f, if (f >= 1f) MaterialTheme.colorScheme.error else if (over) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary, Modifier.fillMaxWidth())
-                Spacer(Modifier.height(6.dp))
-                val left = budget - spent
-                val daysLeft = r.daysInMonth - r.day + 1
-                val budgetLine = if (left >= 0) {
-                    "预算 ¥${Money.yuan(budget)}，还剩 ¥${Money.yuan(left)}，剩下 $daysLeft 天平均每天可花 ¥${Money.yuan(left / daysLeft)}" +
-                        (if (over) "。花得比时间进度快" else "")
-                } else {
-                    "预算 ¥${Money.yuan(budget)}，已超出 ¥${Money.yuan(-left)}"
-                }
-                Text(
-                    budgetLine,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (left < 0 || over) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                TextButton(onClick = { nav.tab = NavState.TAB_ME; nav.mePage = "settings" }, contentPadding = PaddingValues(0.dp)) { Text("设一个每月预算") }
-            }
+        } else {
+            LinkText("设一个每月预算，这里会告诉你每天还能花多少") { nav.tab = NavState.TAB_ME; nav.mePage = "settings" }
+        }
+        if (lastSame > 0) {
+            val d = spent - lastSame
+            Text(if (d >= 0) "比上月同期多花 ${Money.grouped(d)}" else "比上月同期少花 ${Money.grouped(-d)}", fontSize = 13.sp, color = c.muted, modifier = Modifier.padding(top = 4.dp))
         }
 
         // 准备工作没做完时的提醒
         if (!h.apiKeySet || !h.serviceConnected || failed > 0 || (h.batteryGuideDoneAt == 0L && BatteryGuide.isVivo)) {
-            BkCard {
-                Text("需要处理", fontWeight = FontWeight.SemiBold)
-                if (!h.apiKeySet) NoticeRow("还没填 DeepSeek API Key，截图暂时无法识别", "去填写") { nav.tab = NavState.TAB_ME; nav.mePage = "settings" }
+            Column(Modifier.padding(top = 18.dp)) {
+                Rule(strong = true)
+                if (!h.apiKeySet) NoticeRow("还没填 DeepSeek API Key，截图暂时识别不了", "去填写") { nav.tab = NavState.TAB_ME; nav.mePage = "settings" }
                 else if (!h.serviceConnected) NoticeRow("无障碍服务没连上，长按两个音量键可以唤醒", "查看") { nav.tab = NavState.TAB_ME; nav.mePage = "settings" }
-                if (h.batteryGuideDoneAt == 0L && BatteryGuide.isVivo) NoticeRow("vivo 需要允许后台高耗电，否则长按音量键会没反应", "去设置", actions.openBatterySettings)
-                if (failed > 0) NoticeRow("最近 7 天有 $failed 张截图识别失败（网络或 DeepSeek 余额）", "查看") { nav.openEvents() }
+                if (h.batteryGuideDoneAt == 0L && BatteryGuide.isVivo) NoticeRow("vivo 要允许后台高耗电，否则长按音量键会没反应", "去设置", actions.openBatterySettings)
+                if (failed > 0) NoticeRow("最近 7 天有 $failed 张截图没识别出来", "查看") { nav.openEvents() }
+                Rule(strong = true)
             }
         }
 
         // 北极星：不必要的开销
-        BkCard {
-            Text("可以省下的", fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth()) {
-                Stat("不必要", "¥${Money.yuan(waste)}", MaterialTheme.colorScheme.tertiary, Modifier.weight(1f))
-                Stat("可选", "¥${Money.yuan(want)}", MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
-                Stat("未标记", "${untagged.size} 笔", MaterialTheme.colorScheme.onSurfaceVariant, Modifier.weight(1f))
-            }
-            if (spent > 0 && waste + want > 0) {
-                Spacer(Modifier.height(10.dp))
-                Bar((waste + want).toFloat() / spent, MaterialTheme.colorScheme.tertiary, Modifier.fillMaxWidth())
-                Text("本月有 ${(waste + want) * 100 / spent}% 的支出不是必须花的", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
-            }
-            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (untagged.isNotEmpty()) Button(onClick = { triage = true }) { Text("过一遍 ${untagged.size} 笔") }
-                OutlinedButton(onClick = { nav.ask("这个月哪些开销可以省？按能省多少排序，给我具体建议") }) { Text("问助手怎么省") }
-            }
-            if (untagged.isNotEmpty()) {
-                Text("每笔点一下“必要 / 可选 / 不必要”，同一商户以后自动沿用。", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+        Row(Modifier.fillMaxWidth().padding(top = 22.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("可以省下的", fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            if (untagged.isNotEmpty()) LinkText("过一遍 ${untagged.size} 笔") { triage = true }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            listOf(Tx.WASTE to -5f, Tx.WANT to 3f, Tx.NEED to -2f).forEach { (n, rot) ->
+                val list = byNecessity[n].orEmpty()
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Stamp(n, rotation = rot)
+                    NumText(Money.grouped(list.sumOf { it.amountCents }), if (list.sumOf { it.amountCents } >= 1_000_000) 22.sp else 28.sp)
+                    Text("${list.size} 笔", fontSize = 12.sp, color = c.muted)
+                }
             }
         }
+        LinkText("问助手：哪些钱可以不花") { nav.ask("这个月哪些钱可以不花？按能省多少排序，给我具体建议") }
 
-        // 分类占比
+        // 分类占比：一条分段的线 + 图例
         if (byCat.isNotEmpty()) {
-            BkCard {
-                Text("钱花在哪", fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(6.dp))
-                val max = byCat.first().second.coerceAtLeast(1L)
-                val total = byCat.sumOf { it.second }.coerceAtLeast(1L)
-                byCat.forEach { (cat, sum) ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(8.dp).clip(CircleShape).background(categoryColor(cat)))
-                        Text(cat, Modifier.padding(start = 8.dp).width(108.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                        Bar(sum.toFloat() / max, categoryColor(cat), Modifier.weight(1f))
-                        Text("¥${Money.yuan(sum)}", Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                        Text("${sum * 100 / total}%", Modifier.width(40.dp).padding(start = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("钱花在哪", fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp))
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp).height(14.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                byCat.forEach { (cat, sum) -> Box(Modifier.weight(sum.toFloat().coerceAtLeast(1f)).fillMaxHeight().background(categoryColor(cat))) }
+            }
+            Column(Modifier.padding(top = 8.dp)) {
+                byCat.forEachIndexed { i, (cat, sum) ->
+                    Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(10.dp).background(categoryColor(cat)))
+                        Text(cat, Modifier.padding(start = 10.dp).weight(1f), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        NumText(Money.grouped(sum), 18.sp, weight = FontWeight.Medium)
                     }
+                    if (i < byCat.lastIndex) Rule()
                 }
             }
         }
 
         // 待补全
         if (review.isNotEmpty() || noItems.isNotEmpty()) {
-            BkCard {
-                Text("待补全", fontWeight = FontWeight.SemiBold)
-                if (review.isNotEmpty()) NoticeRow("${review.size} 笔金额待核对", "去核对") { nav.openTx(review.first().id) }
-                if (noItems.isNotEmpty()) {
-                    Text("这些还不知道买了什么，拍张小票或订单截图就能补上：", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
-                    noItems.take(3).forEach { t ->
-                        Row(Modifier.fillMaxWidth().clickable { nav.openTx(t.id) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(t.merchant ?: t.app ?: "未知商户", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(shortFmt.format(Date(t.occurredAt)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Text("¥${Money.yuan(t.amountCents)}", fontWeight = FontWeight.Medium)
-                            Text("  ›", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("待补全", fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 22.dp))
+            if (review.isNotEmpty()) NoticeRow("${review.size} 笔金额待核对", "去核对") { nav.openTx(review.first().id) }
+            if (noItems.isNotEmpty()) {
+                Text("这几笔还不知道买了什么，拍张小票或订单截图就能补上。", fontSize = 13.sp, color = c.muted, modifier = Modifier.padding(top = 4.dp, bottom = 4.dp))
+                noItems.take(3).forEach { t ->
+                    Rule()
+                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { nav.openTx(t.id) }, verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(t.merchant ?: t.app ?: "未知商户", fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(shortFmt.format(Date(t.occurredAt)), fontSize = 12.sp, color = c.muted)
                         }
+                        NumText(Money.grouped(t.amountCents), 20.sp)
                     }
-                    if (noItems.size > 3) Text("还有 ${noItems.size - 3} 笔，在账本里筛选“没明细”查看", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                Rule()
+                if (noItems.size > 3) Text("还有 ${noItems.size - 3} 笔，在账本里点“没明细”查看。", fontSize = 12.sp, color = c.muted, modifier = Modifier.padding(top = 6.dp))
             }
         }
 
         if (txs.isEmpty()) {
-            BkCard {
-                Text("还没有记录", fontWeight = FontWeight.SemiBold)
-                Text("付完款停在支付成功页，长按两个音量键约 3 秒，几秒后就会记上。也可以点右下角“记一笔”。\n\n刚重装过？到“我的 → 设置与数据”里用之前导出的 JSON 恢复账本。",
-                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
-            }
+            Text("还没有记录", fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 22.dp))
+            Text("付完款停在支付成功页，长按两个音量键约 3 秒，几秒后就会记上。也可以点下面的“记”。\n\n刚重装过？到“我的”里的“设置与数据”，用之前导出的 JSON 恢复账本。",
+                fontSize = 15.sp, lineHeight = 24.sp, modifier = Modifier.padding(top = 6.dp))
         }
-        Spacer(Modifier.height(88.dp))
+        Spacer(Modifier.height(28.dp))
     }
 
-    if (triage) TriageDialog(vm, untagged) { triage = false }
-}
-
-@Composable
-private fun Stat(label: String, value: String, color: androidx.compose.ui.graphics.Color, modifier: Modifier) {
-    Column(modifier) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = color)
-    }
+    if (triage) TriageScreen(vm, untagged) { triage = false }
 }
 
 @Composable
 private fun NoticeRow(text: String, action: String, onAction: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-        TextButton(onClick = onAction) { Text(action) }
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, Modifier.weight(1f), fontSize = 14.sp, lineHeight = 20.sp)
+        LinkText(action, Modifier.padding(start = 12.dp), onAction)
     }
 }
 
-/** 逐笔过一遍：这笔钱有必要花吗？ */
+/** 过一遍：一次只看一张小票，盖一个章，自动翻到下一张 */
 @Composable
-private fun TriageDialog(vm: MainViewModel, untagged: List<Tx>, onDone: () -> Unit) {
-    // 打开时定格这份清单，标完一笔翻到下一笔
+private fun TriageScreen(vm: MainViewModel, untagged: List<Tx>, onDone: () -> Unit) {
+    val c = LocalBk.current
+    // 打开时定格这份清单，盖完一笔翻到下一笔
     val queue = remember { untagged.sortedByDescending { it.amountCents } }
     var index by remember { mutableIntStateOf(0) }
+    var stamped by remember { mutableStateOf<String?>(null) }
     val t = queue.getOrNull(index)
     if (t == null) { LaunchedEffect(Unit) { onDone() }; return }
     val items by vm.observeItems(t.id).collectAsState(initial = emptyList())
 
-    AlertDialog(
-        onDismissRequest = onDone,
-        title = { Text("这笔钱有必要花吗？  ${index + 1}/${queue.size}", style = MaterialTheme.typography.titleMedium) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("¥${Money.yuan(t.amountCents)}", fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
-                Text(t.merchant ?: t.app ?: "未知商户", fontWeight = FontWeight.Medium)
-                Text(listOfNotNull(shortFmt.format(Date(t.occurredAt)), t.category, t.note).joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (items.isNotEmpty()) {
-                    Text(items.take(6).joinToString("、") { it.name } + if (items.size > 6) " 等 ${items.size} 件" else "",
-                        style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+    // 章落下的那一下：从大到小砸在纸上
+    val thump = remember { Animatable(1f) }
+    LaunchedEffect(stamped, index) {
+        if (stamped != null) {
+            thump.snapTo(1.9f)
+            thump.animateTo(1f, tween(200))
+            delay(520)
+            stamped = null
+            index++
+        }
+    }
+    fun pick(n: String) {
+        if (stamped != null) return
+        vm.setNecessity(t, n)
+        stamped = n
+    }
+
+    Dialog(onDismissRequest = onDone, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.fillMaxSize().background(if (c.dark) c.paper else Color(0xFFDDE6E0)).systemBarsPadding()) {
+            Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("第 ", fontSize = 15.sp); NumText("${index + 1}", 20.sp); Text(" 笔，共 ${queue.size} 笔", fontSize = 15.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = onDone) { Text("先到这", fontSize = 15.sp, color = c.ink) }
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                val shown = queue.size.coerceAtMost(24)
+                repeat(shown) { i -> Box(Modifier.weight(1f).height(4.dp).background(if (i * queue.size / shown <= index) c.ink else c.ruleStrong)) }
+            }
+            Text("这笔钱，\n有必要花吗？", fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 24.dp, top = 24.dp))
+
+            Box(Modifier.padding(horizontal = 28.dp, vertical = 20.dp).rotate(-1.2f)) {
+                Column(
+                    Modifier.fillMaxWidth().shadow(10.dp, SlipShape).background(c.slip, SlipShape)
+                        .padding(start = 20.dp, end = 20.dp, top = SLIP_TEETH + 16.dp, bottom = SLIP_TEETH + 18.dp),
+                ) {
+                    Text(t.merchant ?: t.app ?: "未知商户", fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(listOfNotNull(shortFmt.format(Date(t.occurredAt)), t.channel ?: t.app, t.category).joinToString("，"), fontSize = 12.sp, color = c.muted)
+                    if (items.isNotEmpty()) {
+                        DashedRule(Modifier.padding(top = 12.dp, bottom = 6.dp))
+                        items.take(4).forEach { li ->
+                            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.Bottom) {
+                                Text(li.name, Modifier.weight(1f).padding(end = 8.dp), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                li.amountCents?.let { NumText(Money.grouped(it), 17.sp, weight = FontWeight.Medium) }
+                            }
+                        }
+                        if (items.size > 4) Text("等 ${items.size} 件", fontSize = 12.sp, color = c.muted)
+                    } else if (t.note != null) {
+                        Text(t.note, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
+                    }
+                    DashedRule(Modifier.padding(top = 12.dp, bottom = 10.dp))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                        Text("实付", Modifier.weight(1f).padding(bottom = 8.dp), fontSize = 14.sp, color = c.muted)
+                        NumText(Money.grouped(t.amountCents), 56.sp)
+                    }
                 }
-                Spacer(Modifier.height(8.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { vm.setNecessity(t, Tx.NEED); index++ }) { Text("必要") }
-                    FilledTonalButton(onClick = { vm.setNecessity(t, Tx.WANT); index++ }) { Text("可选") }
-                    OutlinedButton(onClick = { vm.setNecessity(t, Tx.WASTE); index++ }) { Text("不必要") }
+                stamped?.let { n ->
+                    Stamp(n, Modifier.align(Alignment.TopEnd).padding(top = 26.dp, end = 16.dp).scale(thump.value).alpha(0.92f), size = 34.sp, rotation = -9f)
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = { index++ }) { Text("跳过") } },
-        dismissButton = { TextButton(onClick = onDone) { Text("先到这") } },
-    )
+
+            Spacer(Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                StampButton(Tx.NEED, Modifier.weight(1f)) { pick(Tx.NEED) }
+                StampButton(Tx.WANT, Modifier.weight(1f)) { pick(Tx.WANT) }
+                StampButton(Tx.WASTE, Modifier.weight(1f)) { pick(Tx.WASTE) }
+            }
+            Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("盖完自动翻到下一笔，同一商户以后沿用。", Modifier.weight(1f), fontSize = 12.sp, color = c.muted)
+                TextButton(onClick = { if (stamped == null) index++ }) { Text("跳过", fontSize = 15.sp, color = c.ink) }
+            }
+        }
+    }
+}
+
+/** 盖章用的大按钮，样子就是那枚章 */
+@Composable
+internal fun StampButton(necessity: String, modifier: Modifier = Modifier, height: Int = 84, selected: Boolean = false, onClick: () -> Unit) {
+    val c = LocalBk.current
+    val shape = RoundedCornerShape(10.dp)
+    val line = if (necessity == Tx.NEED) c.inkBlue else c.seal
+    val filled = necessity == Tx.WASTE
+    Box(
+        modifier.height(height.dp).clip(shape)
+            .background(if (filled) c.seal else if (selected) line.copy(alpha = 0.14f) else c.paper)
+            .border(if (selected) 3.dp else 2.dp, line, shape).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            necessityLabel(necessity), fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black,
+            fontSize = if (height >= 80) 22.sp else 17.sp, letterSpacing = 2.sp,
+            color = if (filled) c.slip else if (necessity == Tx.NEED) c.inkBlue else c.sealText,
+        )
+    }
+}
+
+/** 小票上的虚线 */
+@Composable
+internal fun DashedRule(modifier: Modifier = Modifier) {
+    val color = LocalBk.current.ruleStrong
+    Canvas(modifier.fillMaxWidth().height(1.dp)) {
+        drawLine(color, Offset(0f, 0f), Offset(size.width, 0f), strokeWidth = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())))
+    }
 }

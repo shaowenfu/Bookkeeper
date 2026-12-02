@@ -49,7 +49,7 @@ private fun MeHome(vm: MainViewModel, nav: NavState, actions: ScreenActions) {
     val h by vm.health.collectAsStateWithLifecycle()
     val lastExport by vm.lastExport.collectAsStateWithLifecycle()
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ScreenTitle("我的")
         BkCard(onClick = { nav.mePage = "feedback" }) {
             MenuRow("反馈", if (feedback.isEmpty()) "用着哪里不顺手，随手记下来" else "已记 ${feedback.size} 条，会随 JSON 一起导出")
@@ -68,8 +68,8 @@ private fun MeHome(vm: MainViewModel, nav: NavState, actions: ScreenActions) {
             Text("JSON 里有账本、商品明细、识别记录、你写的反馈和助手对话，发给开发者用来改进下一版；它同时也是备份文件。",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { vm.export(json = true) }) { Text("导出 JSON") }
-                OutlinedButton(onClick = { vm.export(json = false) }) { Text("导出 CSV 表格") }
+                InkButton(onClick = { vm.export(json = true) }) { Text("导出 JSON") }
+                LineButton(onClick = { vm.export(json = false) }) { Text("导出 CSV 表格") }
             }
             lastExport?.let { (uri, mime) -> TextButton(onClick = { actions.share(uri, mime) }) { Text("分享刚导出的文件") } }
         }
@@ -100,16 +100,16 @@ private fun FeedbackPage(vm: MainViewModel, onBack: () -> Unit) {
     var kind by remember { mutableStateOf("bug") }
     var text by remember { mutableStateOf("") }
 
-    LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { BackRow("我的", onBack) }
         item { ScreenTitle("反馈", "记下来的内容会随“导出 JSON”一起导出") }
         item {
             BkCard {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    KINDS.forEach { (k, label) -> FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(label) }) }
+                    KINDS.forEach { (k, label) -> Tag(label, kind == k) { kind = k } }
                 }
-                OutlinedTextField(text, { text = it }, placeholder = { Text("哪里不顺手、哪里识别错了、想要什么功能……") }, minLines = 4, modifier = Modifier.fillMaxWidth())
-                Button(enabled = text.isNotBlank(), onClick = { vm.addFeedback(kind, text); text = "" }, modifier = Modifier.padding(top = 8.dp)) { Text("记下来") }
+                OutlinedTextField(text, { text = it }, placeholder = { Text("哪里不顺手、哪里识别错了、想要什么功能……") }, minLines = 4, modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
+                InkButton(enabled = text.isNotBlank(), onClick = { vm.addFeedback(kind, text); text = "" }, modifier = Modifier.padding(top = 8.dp)) { Text("记下来") }
             }
         }
         if (list.isEmpty()) item { Text("还没有反馈。", Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -135,7 +135,7 @@ private fun FeedbackPage(vm: MainViewModel, onBack: () -> Unit) {
 @Composable
 private fun EventsPage(vm: MainViewModel, onOpen: (Long) -> Unit, onBack: () -> Unit) {
     val events by vm.events.collectAsStateWithLifecycle()
-    LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { BackRow("我的", onBack) }
         item { ScreenTitle("识别记录") }
         if (events.isEmpty()) item { Text("还没有识别记录。", Modifier.padding(8.dp)) }
@@ -162,7 +162,7 @@ private fun EventDetail(vm: MainViewModel, id: Long, onBack: () -> Unit) {
         Column(Modifier.padding(16.dp)) { BackRow("返回", onBack); Text("记录不存在") }
         return
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         BackRow("识别记录", onBack)
         Text("${fullFmt.format(Date(e.createdAt))} · ${sourceLabel(e.source)} · ${statusLabel(e)}", fontWeight = FontWeight.Medium)
         Text(
@@ -173,7 +173,7 @@ private fun EventDetail(vm: MainViewModel, id: Long, onBack: () -> Unit) {
             ).joinToString("\n"),
             style = MaterialTheme.typography.bodySmall,
         )
-        if (e.imagePath != null) OutlinedButton(onClick = { vm.retry(e) }) { Text("重新识别") }
+        if (e.imagePath != null) LineButton(onClick = { vm.retry(e) }) { Text("重新识别") }
         e.resultJson?.let { r ->
             Text("识别结果", fontWeight = FontWeight.Medium)
             SelectionContainer {
@@ -200,7 +200,7 @@ private fun StatusRow(ok: Boolean?, title: String, detail: String, action: Strin
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             if (ok == null) "○" else "●",
-            color = when (ok) { true -> Green; false -> Color(0xFFC62828); null -> Color.Gray },
+            color = when (ok) { true -> LocalBk.current.green; false -> LocalBk.current.seal; null -> LocalBk.current.ruleStrong },
             modifier = Modifier.padding(end = 10.dp),
         )
         Column(Modifier.weight(1f)) {
@@ -227,7 +227,7 @@ private fun SettingsPage(vm: MainViewModel, actions: ScreenActions, onBack: () -
     val since = maxOf(System.currentTimeMillis() - 7 * 24 * 3600_000L, h.batteryGuideDoneAt)
     val staleCount = serviceEvents.count { it.type == "stale_trigger" && it.at >= since }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         BackRow("我的", onBack)
         ScreenTitle("设置与数据")
 
@@ -236,7 +236,7 @@ private fun SettingsPage(vm: MainViewModel, actions: ScreenActions, onBack: () -
             Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(budgetText, { budgetText = it }, label = { Text("元 / 月") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                Button(onClick = { vm.saveBudget((Ledger.parseCents(budgetText) ?: 0L).coerceAtLeast(0L)) }) { Text("保存") }
+                InkButton(onClick = { vm.saveBudget((Ledger.parseCents(budgetText) ?: 0L).coerceAtLeast(0L)) }) { Text("保存") }
             }
             Text("概览页会显示进度，以及剩下每天还能花多少。留空保存 = 不设预算。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -287,7 +287,7 @@ private fun SettingsPage(vm: MainViewModel, actions: ScreenActions, onBack: () -
                     }
                     Switch(checked = onWake, onCheckedChange = { onWake = it })
                 }
-                Button(onClick = { vm.saveSettings(key, base, model, onWake) }) { Text("保存") }
+                InkButton(onClick = { vm.saveSettings(key, base, model, onWake) }) { Text("保存") }
                 Text("截图会整张发给模型识别；屏幕文字发送前会把手机号和长数字打码。助手只把它查询到的那部分账目发给模型。", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -297,7 +297,7 @@ private fun SettingsPage(vm: MainViewModel, actions: ScreenActions, onBack: () -
             Text("备份与恢复", fontWeight = FontWeight.SemiBold)
             Text("从这一版起，更新 App 直接覆盖安装，数据会保留。卸载重装或换手机时：先在“我的”页导出 JSON，装好后在这里选那个文件恢复。可以重复恢复，已有的记录会跳过。",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OutlinedButton(onClick = actions.pickBackup, modifier = Modifier.padding(top = 8.dp)) { Text("从 JSON 备份恢复") }
+            LineButton(onClick = actions.pickBackup, modifier = Modifier.padding(top = 8.dp)) { Text("从 JSON 备份恢复") }
         }
 
         BkCard {
