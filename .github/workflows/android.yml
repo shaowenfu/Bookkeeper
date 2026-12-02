@@ -8,6 +8,9 @@ on:
     paths-ignore: ["ios/**", ".github/workflows/ios.yml"]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -50,3 +53,17 @@ jobs:
           name: bookkeeper-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      # 每次 push 发一个预发布版本：手机浏览器打开 Releases 页就能直接下载 APK，不用登录、不用解压
+      - name: Publish APK as a pre-release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          TAG="v${VERSION}-build${{ github.run_number }}"
+          APK="bookkeeper-${VERSION}-build${{ github.run_number }}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$APK"
+          gh release create "$TAG" "$APK" --prerelease --target "$GITHUB_SHA" \
+            --title "截图记账 ${VERSION}（build ${{ github.run_number }}）" \
+            --notes "自动构建。直接覆盖安装即可，数据会保留。从 0.3.x 升级需要先导出 JSON、卸载旧版，装好后在 我的 → 设置与数据 里恢复。"
