@@ -17,10 +17,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
+import androidx.core.content.FileProvider
+import java.io.File
 import com.shaowenfu.bookkeeper.settings.BatteryGuide
 import com.shaowenfu.bookkeeper.R
 import com.shaowenfu.bookkeeper.capture.CaptureTileService
@@ -34,17 +32,46 @@ class MainActivity : ComponentActivity() {
     private val notifPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { refresh() }
 
+    /** 正在给哪一笔补明细（拍小票 / 选图返回时用）；null = 自动匹配 */
+    private var targetTxId: Long? = null
+    private var receiptFile: File? = null
+
     private val pickImages =
         registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris ->
-            if (uris.isNotEmpty()) vm.importImages(uris)
+            if (uris.isNotEmpty()) vm.importImages(uris, targetTxId)
         }
+
+    /** 调系统相机拍小票：照片直接写进 App 私有目录，不需要相机和存储权限 */
+    private val takePicture =
+        registerForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+            val f = receiptFile
+            if (ok && f != null && f.length() > 0) vm.importReceiptPhoto(f, targetTxId) else f?.delete()
+            receiptFile = null
+        }
+
+    private val pickBackup =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) vm.restore(uri) }
+
+    private fun takeReceipt(txId: Long?) {
+        targetTxId = txId
+        try {
+            val f = File(filesDir, "shots/receipt-${System.currentTimeMillis()}.jpg")
+            f.parentFile?.mkdirs()
+            receiptFile = f
+            takePicture.launch(FileProvider.getUriForFile(this, "$packageName.files", f))
+        } catch (e: Exception) {
+            Toast.makeText(this, "打不开相机：${e.message}。可以先用系统相机拍，再“从相册选”", Toast.LENGTH_LONG).show()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        savedInstanceState?.getString("receipt_file")?.let { receiptFile = File(it) }
+        savedInstanceState?.takeIf { it.containsKey("target_tx_id") }?.let { targetTxId = it.getLong("target_tx_id") }
         enableEdgeToEdge()
         handleIntent(intent)
         setContent {
-            MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
+            BkTheme {
                 MainScreen(
                     vm = vm,
                     nav = nav,
@@ -56,9 +83,13 @@ class MainActivity : ComponentActivity() {
                         openBatterySettings = { BatteryGuide.open(this) },
                         requestPostNotifications = { notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS) },
                         addTile = ::addTile,
-                        pickImages = {
+                        pickImages = { txId ->
+                            targetTxId = txId
                             pickImages.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         },
+                        takeReceipt = ::takeReceipt,
+                        // 有的文件管理器把 .json 认成别的类型，所以不限制类型，恢复时再校验内容
+                        pickBackup = { pickBackup.launch(arrayOf("*/*")) },
                         share = { uri, mime ->
                             val send = Intent(Intent.ACTION_SEND).setType(mime)
                                 .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -68,6 +99,13 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        // 拍照时本页可能被系统回收，回来后要知道照片在哪、补到哪一笔
+        receiptFile?.let { outState.putString("receipt_file", it.absolutePath) }
+        targetTxId?.let { outState.putLong("target_tx_id", it) }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -106,12 +144,12 @@ class MainActivity : ComponentActivity() {
                     StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> "磁贴已添加"
                     StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> "磁贴已经在了"
                     StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED -> "没有添加"
-                    else -> "系统不支持一键添加，请下拉通知栏 → 编辑，手动拖入“截图记账”"
+                    else -> "系统不支持一键添加，请下拉通知栏 → 编辑，手动拖入“细账”"
                 }
                 Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
             }
         } else {
-            Toast.makeText(this, "请下拉通知栏 → 编辑，手动拖入“截图记账”", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "请下拉通知栏 → 编辑，手动拖入“细账”", Toast.LENGTH_LONG).show()
         }
     }
 

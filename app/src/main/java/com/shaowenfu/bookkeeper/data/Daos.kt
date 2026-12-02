@@ -1,6 +1,7 @@
 package com.shaowenfu.bookkeeper.data
 
 import androidx.room.Dao
+import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -22,6 +23,10 @@ interface RawEventDao {
     suspend fun todoCount(maxAttempts: Int = RawEvent.MAX_ATTEMPTS): Int
     @Query("SELECT r.* FROM raw_event r JOIN tx_event te ON te.raw_event_id = r.id WHERE te.tx_id = :txId ORDER BY r.created_at")
     suspend fun forTx(txId: Long): List<RawEvent>
+    @Query("SELECT id FROM raw_event WHERE created_at = :createdAt AND source = :source LIMIT 1")
+    suspend fun findId(createdAt: Long, source: String): Long?
+    @Query("SELECT COUNT(*) FROM raw_event WHERE status = 'failed' AND attempts >= :maxAttempts AND created_at >= :since")
+    fun observeFailedCount(since: Long, maxAttempts: Int = RawEvent.MAX_ATTEMPTS): Flow<Int>
 }
 
 data class MonthTotal(val expense: Long, val refund: Long, val count: Int)
@@ -49,6 +54,11 @@ interface TxDao {
     )
     fun observeTotal(from: Long, to: Long): Flow<MonthTotal>
 
+    @Query("SELECT id FROM tx WHERE created_at = :createdAt AND amount_cents = :amount LIMIT 1")
+    suspend fun findId(createdAt: Long, amount: Long): Long?
+    @Query("UPDATE tx SET necessity = :necessity, updated_at = :now WHERE id = :id")
+    suspend fun setNecessity(id: Long, necessity: String?, now: Long = System.currentTimeMillis())
+
     @Query("UPDATE tx SET status = 'void', updated_at = :now WHERE id = :id") suspend fun voidTx(id: Long, now: Long = System.currentTimeMillis())
 }
 
@@ -62,6 +72,11 @@ interface TxEventDao {
 @Dao
 interface LineItemDao {
     @Insert suspend fun insertAll(items: List<LineItem>)
+    @Insert suspend fun insert(item: LineItem): Long
+    @Update suspend fun update(item: LineItem)
+    @Delete suspend fun delete(item: LineItem)
+    @Query("DELETE FROM line_item WHERE tx_id = :txId") suspend fun deleteForTx(txId: Long)
+    @Query("SELECT DISTINCT tx_id FROM line_item") fun observeTxIdsWithItems(): Flow<List<Long>>
     @Query("SELECT * FROM line_item WHERE tx_id = :txId ORDER BY id") suspend fun forTx(txId: Long): List<LineItem>
     @Query("SELECT * FROM line_item WHERE tx_id = :txId ORDER BY id") fun observeForTx(txId: Long): Flow<List<LineItem>>
     @Query("SELECT COUNT(*) FROM line_item WHERE tx_id = :txId") suspend fun count(txId: Long): Int
@@ -73,4 +88,31 @@ interface ServiceEventDao {
     @Insert suspend fun insert(e: ServiceEvent)
     @Query("SELECT * FROM service_event ORDER BY at DESC LIMIT 100") fun observeRecent(): Flow<List<ServiceEvent>>
     @Query("SELECT * FROM service_event ORDER BY at ASC") suspend fun all(): List<ServiceEvent>
+    @Query("SELECT COUNT(*) FROM service_event WHERE at = :at AND type = :type") suspend fun count(at: Long, type: String): Int
+}
+
+@Dao
+interface FeedbackDao {
+    @Insert suspend fun insert(f: Feedback): Long
+    @Delete suspend fun delete(f: Feedback)
+    @Query("SELECT * FROM feedback ORDER BY created_at DESC") fun observeAll(): Flow<List<Feedback>>
+    @Query("SELECT * FROM feedback ORDER BY created_at ASC") suspend fun all(): List<Feedback>
+    @Query("SELECT COUNT(*) FROM feedback WHERE created_at = :createdAt AND text = :text") suspend fun count(createdAt: Long, text: String): Int
+}
+
+@Dao
+interface ChatDao {
+    @Insert suspend fun insert(m: ChatMessage): Long
+    @Query("SELECT * FROM chat_message ORDER BY id ASC") fun observeAll(): Flow<List<ChatMessage>>
+    @Query("SELECT * FROM chat_message ORDER BY id ASC") suspend fun all(): List<ChatMessage>
+    @Query("SELECT * FROM (SELECT * FROM chat_message ORDER BY id DESC LIMIT :n) ORDER BY id ASC") suspend fun recent(n: Int): List<ChatMessage>
+    @Query("DELETE FROM chat_message") suspend fun clear()
+    @Query("SELECT COUNT(*) FROM chat_message WHERE created_at = :createdAt AND role = :role") suspend fun count(createdAt: Long, role: String): Int
+}
+
+@Dao
+interface MerchantRuleDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsert(r: MerchantRule)
+    @Query("SELECT * FROM merchant_rule WHERE merchant = :merchant") suspend fun get(merchant: String): MerchantRule?
+    @Query("SELECT * FROM merchant_rule ORDER BY merchant") suspend fun all(): List<MerchantRule>
 }

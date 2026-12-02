@@ -40,14 +40,24 @@ class DeepSeekClient(private val baseUrl: String, private val apiKey: String) {
             .put("response_format", JSONObject().put("type", "json_object"))
 
         return try {
-            post(body)
+            stripFences(post(body))
         } catch (e: ApiException) {
             // 有的模型/输入组合不支持 json_object，去掉后重试一次
             if (e.code == 400 && e.message.orEmpty().contains("response_format", ignoreCase = true)) {
                 body.remove("response_format")
-                post(body)
+                stripFences(post(body))
             } else throw e
         }
+    }
+
+    /** 助手对话：多轮消息，返回模型的原始文字（不强制 JSON）。 */
+    fun converse(model: String, messages: JSONArray, maxTokens: Int = 8000): String {
+        val body = JSONObject()
+            .put("model", model)
+            .put("messages", messages)
+            .put("temperature", 0.2)
+            .put("max_tokens", maxTokens)
+        return post(body)
     }
 
     private fun post(body: JSONObject): String {
@@ -67,7 +77,7 @@ class DeepSeekClient(private val baseUrl: String, private val apiKey: String) {
             if (code !in 200..299) throw ApiException(code, "HTTP $code: ${text.take(500)}")
             val content = JSONObject(text).getJSONArray("choices").getJSONObject(0)
                 .getJSONObject("message").optString("content")
-            return stripFences(content)
+            return content
         } finally {
             conn.disconnect()
         }

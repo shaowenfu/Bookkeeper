@@ -8,6 +8,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import com.shaowenfu.bookkeeper.BuildConfig
 import com.shaowenfu.bookkeeper.data.AppDatabase
+import com.shaowenfu.bookkeeper.settings.Prefs
 import com.shaowenfu.bookkeeper.ui.Money
 import org.json.JSONArray
 import org.json.JSONObject
@@ -19,7 +20,8 @@ import java.util.TimeZone
 /**
  * 导出到 下载/Bookkeeper/。
  * CSV：账本（一行一笔，商品明细合并成一列），用 Excel 打开。
- * JSON：账本 + 商品 + 全部识别记录（含模型原始输出，不含图片），用于排查和重新计算。
+ * JSON：账本 + 商品 + 全部识别记录（含模型原始输出，不含图片）+ 反馈 + 助手对话，用于排查、重新计算，
+ * 也是备份文件：BackupRestore 可以把它恢复回账本。
  */
 object Exporter {
     data class Result(val uri: Uri, val displayName: String, val rows: Int)
@@ -51,7 +53,7 @@ object Exporter {
         val db = AppDatabase.get(context)
         val txs = db.txs().all()
         val root = JSONObject()
-            .put("format", "bookkeeper-ledger").put("format_version", 1)
+            .put("format", "bookkeeper-ledger").put("format_version", 2)
             .put("exported_at", iso(System.currentTimeMillis()))
             .put("device_tz", TimeZone.getDefault().id)
             .put("device", "${Build.MANUFACTURER} ${Build.MODEL} / Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
@@ -65,6 +67,7 @@ object Exporter {
                     .put("merchant", n(t.merchant)).put("app", n(t.app)).put("channel", n(t.channel)).put("funding", n(t.funding))
                     .put("category", n(t.category)).put("is_auto_debit", t.isAutoDebit).put("needs_review", t.needsReview)
                     .put("status", t.status).put("note", n(t.note))
+                    .put("necessity", n(t.necessity)).put("confidence", n(t.confidence))
                     .put("created_at", iso(t.createdAt)).put("updated_at", iso(t.updatedAt)))
             }
         })
@@ -84,13 +87,33 @@ object Exporter {
                     .put("package_name", n(e.packageName)).put("image_status", e.imageStatus)
                     .put("text_chars", e.textChars).put("flat_text", n(e.flatText))
                     .put("status", e.status).put("attempts", e.attempts).put("last_error", n(e.lastError))
-                    .put("model", n(e.model)).put("latency_ms", n(e.latencyMs))
+                    .put("model", n(e.model)).put("latency_ms", n(e.latencyMs)).put("target_tx_id", n(e.targetTxId))
                     .put("result", e.resultJson?.let { runCatching { JSONObject(it) }.getOrDefault(it) } ?: JSONObject.NULL))
             }
         })
         root.put("service_events", JSONArray().apply {
             db.serviceEvents().all().forEach { put(JSONObject().put("at", iso(it.at)).put("type", it.type).put("detail", n(it.detail))) }
         })
+        // 使用反馈和助手对话一起导出：这是改进下一版的依据
+        root.put("feedback", JSONArray().apply {
+            db.feedback().all().forEach { f ->
+                put(JSONObject().put("id", f.id).put("created_at", iso(f.createdAt)).put("kind", f.kind).put("text", f.text)
+                    .put("tx_id", n(f.txId)).put("app_version", n(f.appVersion)))
+            }
+        })
+        root.put("chat_messages", JSONArray().apply {
+            db.chat().all().forEach { m ->
+                put(JSONObject().put("id", m.id).put("created_at", iso(m.createdAt)).put("role", m.role).put("text", m.text)
+                    .put("html", n(m.html)).put("sql", n(m.sql)).put("is_error", m.isError))
+            }
+        })
+        root.put("merchant_rules", JSONArray().apply {
+            db.rules().all().forEach { r ->
+                put(JSONObject().put("merchant", r.merchant).put("category", n(r.category)).put("necessity", n(r.necessity))
+                    .put("updated_at", iso(r.updatedAt)))
+            }
+        })
+        root.put("settings", JSONObject().put("monthly_budget_cents", Prefs(context).monthlyBudgetCents))
         val name = "bookkeeper-${stamp()}.json"
         return Result(write(context, name, "application/json", root.toString(2).toByteArray()), name, txs.size)
     }

@@ -24,7 +24,7 @@ object Prompts {
       "direction": "expense | refund | income | transfer | repayment",
       "merchant": "收款方或店铺名",
       "channel": "支付渠道，如 微信支付、支付宝、美团月付、抖音月付",
-      "funding": "付款方式，如 中国银行储蓄卡、零钱、余额、花呗；不要输出卡号",
+      "funding": "付款方式，统一用中文，如 中国银行储蓄卡、零钱、余额、花呗；不要输出卡号。BOC Debit Card 写成 中国银行储蓄卡",
       "time": "YYYY-MM-DD HH:mm",
       "category": "${CATEGORIES.joinToString(" | ")}",
       "items": [{"name": "商品名", "qty": 1, "amount": "12.00"}],
@@ -39,6 +39,9 @@ object Prompts {
 - amount 是实际支付或退款的金额，字符串，两位小数，不带货币符号和正负号。原价、优惠券面额、余额、积分都不是 amount。
 - time 是交易时间，换算成 YYYY-MM-DD HH:mm。“今天”“昨天”、只有月日没有年份的，按输入里给出的当前时间推算。屏幕上没有交易时间就填 null，不要用状态栏的时钟。
 - 账单列表、交易明细要逐行输出每一笔，按屏幕从上到下的顺序。
+- items 只填屏幕上逐行列出的商品或费用（含打包费、配送费）；优惠、满减、红包、免单这类减免行的 amount 用负数，如 "-3.00"。屏幕上没有商品明细就填空数组，不要把商户名当商品。
+- 小票、订单详情要把每一行商品都列全，名称照抄，不要合并或省略。
+- merchant 被弹窗或通知横幅挡住、看不全时，confidence 不要高于 0.7，并在 notes 里说明。
 - 广告、推荐商品、“猜你喜欢”不是交易。
 - 自动续费、代扣、月付扣款、自动还款标 is_auto_debit = true。月付或信用账单的还款用 direction = repayment。
 - category 按买的东西选；看不出来选“其他”。
@@ -59,11 +62,16 @@ object Prompts {
         "com.xunmeng.pinduoduo" to "拼多多",
         "com.chinamworld.bocmbci" to "中国银行",
         "com.taobao.idlefish" to "闲鱼",
+        "com.autonavi.minimap" to "高德地图",
+        "com.sdu.didi.psnger" to "滴滴出行",
+        "com.dianping.v1" to "大众点评",
+        "com.wudaokou.hippo" to "盒马",
     )
 
     fun appName(pkg: String?): String? = pkg?.let { appNames[it] }
 
-    fun user(createdAt: Long, packageName: String?, imageParts: Int, maskedText: String?): String = buildString {
+    fun user(createdAt: Long, packageName: String?, imageParts: Int, maskedText: String?, receipt: Boolean = false): String = buildString {
+        if (receipt) append("这是一张购物小票或订单明细的照片 / 截图，重点是把每一行商品（名称、数量、金额）列全。")
         append("当前时间：").append(SimpleDateFormat("yyyy-MM-dd HH:mm EEEE", Locale.CHINA).format(Date(createdAt))).append("。")
         if (packageName != null) {
             append("截图时的前台 App：").append(appName(packageName) ?: packageName).append("（").append(packageName).append("）。")

@@ -31,6 +31,11 @@ class Prefs(context: Context) {
         get() = sp.getLong("battery_guide_done_at", 0L)
         set(v) = sp.edit().putLong("battery_guide_done_at", v).apply()
 
+    /** 每月预算（分）。0 = 没设 */
+    var monthlyBudgetCents: Long
+        get() = sp.getLong("monthly_budget_cents", 0L)
+        set(v) = sp.edit().putLong("monthly_budget_cents", v).apply()
+
     companion object {
         const val DEFAULT_BASE_URL = "https://api.deepseek.com"
         const val DEFAULT_MODEL = "deepseek-flash"

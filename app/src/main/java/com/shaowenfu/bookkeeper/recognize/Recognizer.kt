@@ -48,7 +48,7 @@ object Recognizer {
         try {
             val parts = image?.let { Images.prepareForUpload(it) }.orEmpty()
             val out = DeepSeekClient(prefs.baseUrl, prefs.apiKey).chat(
-                prefs.model, Prompts.SYSTEM, Prompts.user(e.createdAt, e.packageName, parts.size, text), parts,
+                prefs.model, Prompts.SYSTEM, Prompts.user(e.createdAt, e.packageName, parts.size, text, receipt = e.source.startsWith("receipt")), parts,
             )
             if (out.isBlank()) {
                 // 模型偶尔对非付款页（如本 App 自己的页面）返回空内容，重试也一样，按“没有交易”处理

@@ -10,7 +10,7 @@ import java.io.File
 
 /** 分享或从相册选择的截图（支付页、订单页、账单长截图）。复制到 App 私有目录后排队识别。 */
 object Importer {
-    suspend fun importUris(context: Context, uris: List<Uri>, source: String): List<Long> {
+    suspend fun importUris(context: Context, uris: List<Uri>, source: String, targetTxId: Long? = null): List<Long> {
         val app = context.applicationContext
         val dao = AppDatabase.get(app).rawEvents()
         val ids = ArrayList<Long>()
@@ -21,6 +21,7 @@ object Importer {
             val ok = runCatching {
                 app.contentResolver.openInputStream(uri)!!.use { input -> f.outputStream().use { input.copyTo(it) } }
             }.isSuccess
+            if (ok) runCatching { Images.normalizeOrientation(f) }
             val size = if (ok) Images.size(f) else null
             val status = when {
                 !ok -> "error:copy"
@@ -33,7 +34,7 @@ object Importer {
                 }
             }
             ids += dao.insert(
-                RawEvent(createdAt = now + i, source = source, imagePath = if (ok) f.absolutePath else null, imageStatus = status)
+                RawEvent(createdAt = now + i, source = source, imagePath = if (ok) f.absolutePath else null, imageStatus = status, targetTxId = targetTxId)
             )
         }
         if (ids.isNotEmpty()) RecognitionRunner.kick(app)

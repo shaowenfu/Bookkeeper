@@ -2,6 +2,8 @@ package com.shaowenfu.bookkeeper.capture
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.util.Base64
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -26,6 +28,28 @@ object Images {
     fun saveJpeg(bmp: Bitmap, file: File, quality: Int = 88) {
         file.parentFile?.mkdirs()
         file.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, quality, it) }
+    }
+
+    /**
+     * 相机拍的照片方向写在 EXIF 里，像素本身可能是横着的。识别前把它转正并缩到长边 ≤ 2400，
+     * 否则模型看到的是躺着的小票。截图没有旋转信息，原样不动。
+     */
+    fun normalizeOrientation(file: File) {
+        val o = ExifInterface(file.absolutePath).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+        val degrees = when (o) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+            else -> return
+        }
+        val s = size(file)
+        var sample = 1
+        while (maxOf(s.w, s.h) / (sample * 2) >= 2400) sample *= 2
+        val src = BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return
+        val rotated = Bitmap.createBitmap(src, 0, 0, src.width, src.height, Matrix().apply { postRotate(degrees) }, true)
+        if (rotated !== src) src.recycle()
+        saveJpeg(rotated, file, 90)
+        rotated.recycle()
     }
 
     data class Size(val w: Int, val h: Int)

@@ -5,8 +5,10 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
-// 可选：固定签名。设置下面 4 个环境变量后，每次构建的 APK 签名一致，
-// 可以覆盖安装而不丢数据（CI 里由 GitHub Secrets 提供）。
+// 签名必须每次构建都一致，否则新 APK 装不上旧版（只能先卸载，数据全丢）。
+// 默认用仓库里的 app/bookkeeper-debug.keystore（仅供个人侧载的调试签名，不是机密）。
+// 设置下面 4 个环境变量可以改用自己的私有签名（CI 里由 GitHub Secrets 提供）；
+// 注意：换签名等于换了一个 App，需要卸载重装一次，先在设置页导出 JSON 备份。
 val signStoreFile: String? = System.getenv("BK_KEYSTORE_FILE")
 val signStorePassword: String? = System.getenv("BK_KEYSTORE_PASSWORD")
 val signKeyAlias: String? = System.getenv("BK_KEY_ALIAS")
@@ -21,11 +23,17 @@ android {
         applicationId = "com.shaowenfu.bookkeeper"
         minSdk = 30
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.3.1"
+        versionCode = 7
+        versionName = "0.5.0"
     }
 
     signingConfigs {
+        getByName("debug") {
+            storeFile = file("bookkeeper-debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         if (hasFixedSigning) {
             create("fixed") {
                 storeFile = file(signStoreFile!!)

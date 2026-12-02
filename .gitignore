@@ -8,6 +8,8 @@ captures/
 .kotlin/
 *.jks
 *.keystore
+# 固定的调试签名：保证每次构建的 APK 都能覆盖安装
+!app/bookkeeper-debug.keystore
 __pycache__/
 
 # iOS（工程由 XcodeGen 生成）
