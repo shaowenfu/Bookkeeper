@@ -31,6 +31,8 @@ data class RawEvent(
     @ColumnInfo(name = "result_json") val resultJson: String? = null,
     @ColumnInfo(name = "latency_ms") val latencyMs: Long? = null,
     @ColumnInfo(name = "processed_at") val processedAt: Long? = null,
+    /** 用户指定“这张小票 / 截图是给哪一笔补明细的”；为空时按金额和时间自动匹配 */
+    @ColumnInfo(name = "target_tx_id") val targetTxId: Long? = null,
 ) {
     companion object {
         const val STATUS_PENDING = "pending"
@@ -67,10 +69,17 @@ data class Tx(
     /** confirmed / void */
     val status: String = STATUS_CONFIRMED,
     val note: String? = null,
+    /** 这笔钱有没有必要花：need（必要）/ want（可选）/ waste（不必要）；null = 还没标 */
+    val necessity: String? = null,
+    /** 识别时模型给的把握；合并多张截图时用来决定信哪一张 */
+    val confidence: Double? = null,
 ) {
     companion object {
         const val STATUS_CONFIRMED = "confirmed"
         const val STATUS_VOID = "void"
+        const val NEED = "need"
+        const val WANT = "want"
+        const val WASTE = "waste"
     }
 }
 
@@ -108,4 +117,39 @@ data class ServiceEvent(
     val at: Long,
     val type: String,
     val detail: String? = null,
+)
+
+/** 使用反馈：随 JSON 一起导出，用来改进下一版 */
+@Entity(tableName = "feedback")
+data class Feedback(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+    /** bug / idea / other */
+    val kind: String,
+    val text: String,
+    /** 针对某一笔交易的反馈 */
+    @ColumnInfo(name = "tx_id") val txId: Long? = null,
+    @ColumnInfo(name = "app_version") val appVersion: String? = null,
+)
+
+/** 助手对话。role：user / assistant；html 是助手生成的可视化小网页 */
+@Entity(tableName = "chat_message")
+data class ChatMessage(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+    val role: String,
+    val text: String,
+    val html: String? = null,
+    /** 助手这次回答查了哪些 SQL（换行分隔），用于核对数字 */
+    val sql: String? = null,
+    @ColumnInfo(name = "is_error") val isError: Boolean = false,
+)
+
+/** 改过一次分类 / 必要性后，同一商户以后自动沿用 */
+@Entity(tableName = "merchant_rule")
+data class MerchantRule(
+    @PrimaryKey val merchant: String,
+    val category: String? = null,
+    val necessity: String? = null,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
 )

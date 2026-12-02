@@ -21,7 +21,8 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      # 可选：配置了 BK_KEYSTORE_BASE64 等 Secrets 时用固定签名，APK 可以覆盖安装不丢数据
+      # 默认用仓库里的固定调试签名（app/bookkeeper-debug.keystore），APK 可以覆盖安装不丢数据。
+      # 可选：配置了 BK_KEYSTORE_BASE64 等 Secrets 时改用自己的私有签名
       - name: Prepare signing key (optional)
         env:
           KEYSTORE_B64: ${{ secrets.BK_KEYSTORE_BASE64 }}
@@ -31,7 +32,7 @@ jobs:
             echo "BK_KEYSTORE_FILE=$RUNNER_TEMP/bk.jks" >> "$GITHUB_ENV"
             echo "Using fixed signing key"
           else
-            echo "No signing secret; using a throwaway debug key"
+            echo "No signing secret; using the fixed debug key committed in the repo"
           fi
 
       - name: Build debug APK
