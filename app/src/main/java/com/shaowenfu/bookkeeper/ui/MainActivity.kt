@@ -144,12 +144,12 @@ class MainActivity : ComponentActivity() {
                     StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> "磁贴已添加"
                     StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> "磁贴已经在了"
                     StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED -> "没有添加"
-                    else -> "系统不支持一键添加，请下拉通知栏 → 编辑，手动拖入“截图记账”"
+                    else -> "系统不支持一键添加，请下拉通知栏 → 编辑，手动拖入“细账”"
                 }
                 Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
             }
         } else {
-            Toast.makeText(this, "请下拉通知栏 → 编辑，手动拖入“截图记账”", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "请下拉通知栏 → 编辑，手动拖入“细账”", Toast.LENGTH_LONG).show()
         }
     }
 

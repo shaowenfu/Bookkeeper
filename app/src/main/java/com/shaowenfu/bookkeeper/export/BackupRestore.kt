@@ -44,7 +44,7 @@ object BackupRestore {
         val text = app.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
             ?: error("读不到这个文件")
         val root = runCatching { JSONObject(text.trimStart('\uFEFF')) }.getOrElse { error("不是 JSON 文件") }
-        if (root.optString("format") != "bookkeeper-ledger") error("不是截图记账导出的 JSON 备份")
+        if (root.optString("format") != "bookkeeper-ledger") error("不是细账导出的 JSON 备份")
 
         val db = AppDatabase.get(app)
         var txNew = 0; var txSkipped = 0; var itemCount = 0; var fbCount = 0

@@ -73,7 +73,7 @@ private fun MeHome(vm: MainViewModel, nav: NavState, actions: ScreenActions) {
             }
             lastExport?.let { (uri, mime) -> TextButton(onClick = { actions.share(uri, mime) }) { Text("分享刚导出的文件") } }
         }
-        Text("截图记账 ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）· 数据只存在这台手机上",
+        Text("细账 ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）· 数据只存在这台手机上",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(4.dp))
         Spacer(Modifier.height(24.dp))
     }
@@ -244,7 +244,7 @@ private fun SettingsPage(vm: MainViewModel, actions: ScreenActions, onBack: () -
         BkCard {
             Text("触发与权限", fontWeight = FontWeight.SemiBold)
             StatusRow(
-                ok = h.serviceConnected, title = "无障碍服务“截图记账”",
+                ok = h.serviceConnected, title = "无障碍服务“细账”",
                 detail = when {
                     h.serviceConnected -> "已连接"
                     h.serviceEnabled -> "开着但没连上（被系统杀了）。长按两个音量键一次就会唤醒"
@@ -264,8 +264,8 @@ private fun SettingsPage(vm: MainViewModel, actions: ScreenActions, onBack: () -
             )
             if (!batteryDone) TextButton(onClick = { vm.markBatteryGuideDone() }) { Text("我已设置好") }
             StatusRow(ok = null, title = "触发方式：长按两个音量键",
-                detail = "无障碍设置 → 截图记账 → 快捷方式，勾选“长按音量键”。付完款停在成功页，长按两个音量键约 3 秒")
-            StatusRow(ok = null, title = "磁贴（备用）", detail = "下拉通知栏点“截图记账”", action = "添加", onAction = actions.addTile)
+                detail = "无障碍设置 → 细账 → 快捷方式，勾选“长按音量键”。付完款停在成功页，长按两个音量键约 3 秒")
+            StatusRow(ok = null, title = "磁贴（备用）", detail = "下拉通知栏点“细账”", action = "添加", onAction = actions.addTile)
             StatusRow(
                 ok = h.notificationsAllowed, title = "通知权限",
                 detail = if (h.notificationsAllowed) "记账后弹通知，可以直接撤销" else "未允许：看不到记账结果",

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 一张小票，下边是撕口；末尾是“总计”的红色双线；右上压着一枚朱红印章 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 小票纸 -->
+    <path
+        android:fillColor="#EEF2EE"
+        android:pathData="M34,25h34v55l-2.83,3.4l-2.83,-3.4l-2.83,3.4l-2.83,-3.4l-2.83,3.4l-2.83,-3.4l-2.83,3.4l-2.83,-3.4l-2.83,3.4l-2.83,-3.4l-2.83,3.4l-2.87,-3.4z" />
+    <!-- 两行商品 -->
+    <path
+        android:strokeColor="#1B2B3A"
+        android:strokeWidth="3"
+        android:pathData="M40,52h22M40,60h15" />
+    <!-- 总计下面的红色双线 -->
+    <path
+        android:strokeColor="#C8372D"
+        android:strokeWidth="1.6"
+        android:pathData="M48,69h14M48,72.6h14" />
+    <!-- 印章 -->
+    <group
+        android:pivotX="62"
+        android:pivotY="37"
+        android:rotation="-9">
+        <path
+            android:fillColor="#C8372D"
+            android:pathData="M50,28h24a3,3 0,0 1,3 3v12a3,3 0,0 1,-3 3h-24a3,3 0,0 1,-3 -3v-12a3,3 0,0 1,3 -3z" />
+        <path
+            android:strokeColor="#EEF2EE"
+            android:strokeWidth="2.4"
+            android:pathData="M53,34h18M62,34v9M57,43l5,-5l5,5" />
+    </group>
+</vector>

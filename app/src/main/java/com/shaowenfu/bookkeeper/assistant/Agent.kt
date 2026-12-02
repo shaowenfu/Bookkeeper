@@ -34,7 +34,7 @@ object Agent {
         Regex("\\b(insert|update|delete|drop|alter|create|attach|detach|pragma|vacuum|reindex)\\b", RegexOption.IGNORE_CASE)
 
     private fun system(now: Long, budgetCents: Long): String = """
-你是“截图记账”App 里的支出助手。用户的目标是：看清钱花在哪，尽可能减少不必要的开销。
+你是“细账”App 里的支出助手。用户的目标是：看清钱花在哪，尽可能减少不必要的开销。
 现在是 ${SimpleDateFormat("yyyy-MM-dd HH:mm EEEE", Locale.CHINA).format(Date(now))}。${if (budgetCents > 0) "用户设的每月预算是 ${budgetCents / 100} 元。" else "用户还没有设每月预算。"}
 
 ## 数据

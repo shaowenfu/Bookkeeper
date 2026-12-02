@@ -100,7 +100,7 @@ class ScreenReaderService : AccessibilityService() {
             val front = withContext(Dispatchers.Default) { activePackage() }
             if (front != null && isStaleTarget(front)) {
                 logEvent(this, "stale_trigger", front)
-                toast("刚才的长按被系统延迟了，已忽略。请到设置里允许截图记账后台高耗电")
+                toast("刚才的长按被系统延迟了，已忽略。请到设置里允许细账后台高耗电")
                 return
             }
         }
