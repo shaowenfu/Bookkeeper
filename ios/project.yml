@@ -8,7 +8,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.3.1"
+    MARKETING_VERSION: "0.6.0"
     CURRENT_PROJECT_VERSION: "1"
     CODE_SIGN_STYLE: Automatic
 targets:
@@ -29,6 +29,8 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         ITSAppUsesNonExemptEncryption: false
         LSApplicationCategoryType: public.app-category.finance
+        NSCameraUsageDescription: 拍小票或拍买到的东西，识别出商品补到账本里
+        NSPhotoLibraryUsageDescription: 没有相机时从相册选小票或商品照片
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.shaowenfu.bookkeeper
