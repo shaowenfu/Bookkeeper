@@ -104,7 +104,7 @@ object Exporter {
         root.put("chat_messages", JSONArray().apply {
             db.chat().all().forEach { m ->
                 put(JSONObject().put("id", m.id).put("created_at", iso(m.createdAt)).put("role", m.role).put("text", m.text)
-                    .put("html", n(m.html)).put("sql", n(m.sql)).put("is_error", m.isError))
+                    .put("html", n(m.html)).put("sql", n(m.sql)).put("is_error", m.isError).put("action", n(m.action)))
             }
         })
         root.put("merchant_rules", JSONArray().apply {

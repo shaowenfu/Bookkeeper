@@ -11,6 +11,9 @@ import com.shaowenfu.bookkeeper.BookkeeperApp
 import com.shaowenfu.bookkeeper.R
 import com.shaowenfu.bookkeeper.capture.ScreenReaderService
 import com.shaowenfu.bookkeeper.data.RawEvent
+import com.shaowenfu.bookkeeper.data.Tx
+import com.shaowenfu.bookkeeper.insight.ItemPrompt
+import android.app.RemoteInput
 import com.shaowenfu.bookkeeper.ui.MainActivity
 import com.shaowenfu.bookkeeper.ui.Money
 
@@ -18,13 +21,19 @@ import com.shaowenfu.bookkeeper.ui.Money
 object Notifier {
     private const val ID_MISSING_KEY = 9
 
-    fun recorded(context: Context, e: RawEvent, outcomes: List<Ledger.Outcome>) {
+    /**
+     * prompts：新记的、还不知道买了什么的那几笔。通知上直接给一个候选商品按钮和“写商品”输入框，
+     * 不用回 App 手填（屏幕上的弹卡片被关掉、或服务被冻结时，靠这里兜底）。
+     */
+    fun recorded(context: Context, e: RawEvent, outcomes: List<Ledger.Outcome>, prompts: Map<Long, ItemPrompt> = emptyMap()) {
         for (o in outcomes) {
             val t = o.tx
             val title = (if (o.merged) "已补充 " else "已记账 ") + Money.signed(t.amountCents, t.direction)
+            val p = prompts[t.id]
             val text = listOfNotNull(t.app, t.merchant, t.category).joinToString(" · ") +
                 if (t.needsReview) " · 待核对" else ""
             val b = base(context, title, text.ifEmpty { "打开查看" }, openTx(context, t.id))
+            if (p?.nudge != null) b.setStyle(Notification.BigTextStyle().bigText(text + "\n" + p.nudge + "\n买了什么？点下面的按钮，或展开后直接写"))
             if (!o.merged) {
                 val undo = PendingIntent.getBroadcast(
                     context, t.id.toInt(),
@@ -33,8 +42,31 @@ object Notifier {
                 )
                 b.addAction(Notification.Action.Builder(null, "撤销", undo).build())
             }
+            if (p != null) {
+                p.suggestions.firstOrNull()?.let { name ->
+                    val pick = PendingIntent.getBroadcast(
+                        context, 300_000 + t.id.toInt(),
+                        Intent(context, ItemReceiver::class.java).putExtra(ItemReceiver.EXTRA_TX_ID, t.id).putExtra(ItemReceiver.EXTRA_NAME, name),
+                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                    )
+                    b.addAction(Notification.Action.Builder(null, name.take(10), pick).build())
+                }
+                val input = RemoteInput.Builder(ItemReceiver.KEY_TEXT).setLabel("买了什么，比如：黑椒牛肉饭").build()
+                val reply = PendingIntent.getBroadcast(
+                    context, 400_000 + t.id.toInt(),
+                    Intent(context, ItemReceiver::class.java).putExtra(ItemReceiver.EXTRA_TX_ID, t.id),
+                    PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                )
+                b.addAction(Notification.Action.Builder(null, "写商品", reply).addRemoteInput(input).build())
+            }
             notify(context, txNotificationId(t.id), b.build())
         }
+    }
+
+    /** 弹窗 / 通知里补了商品之后，把那条通知换成结果 */
+    fun itemAdded(context: Context, t: Tx, name: String) {
+        val text = listOfNotNull(t.merchant ?: t.app, name).joinToString(" · ")
+        notify(context, txNotificationId(t.id), base(context, "已记账 " + Money.signed(t.amountCents, t.direction), text, openTx(context, t.id)).build())
     }
 
     fun noTransaction(context: Context, e: RawEvent) {

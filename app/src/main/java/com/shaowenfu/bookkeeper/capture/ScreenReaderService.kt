@@ -19,6 +19,7 @@ import com.shaowenfu.bookkeeper.BookkeeperApp
 import com.shaowenfu.bookkeeper.data.AppDatabase
 import com.shaowenfu.bookkeeper.data.RawEvent
 import com.shaowenfu.bookkeeper.data.ServiceEvent
+import com.shaowenfu.bookkeeper.insight.ItemPrompt
 import com.shaowenfu.bookkeeper.recognize.RecognitionRunner
 import com.shaowenfu.bookkeeper.settings.Prefs
 import kotlinx.coroutines.CoroutineScope
@@ -72,7 +73,15 @@ class ScreenReaderService : AccessibilityService() {
         return super.onUnbind(intent)
     }
 
+    private val itemPicker by lazy { ItemPicker(this) }
+
+    /** 记上一笔但不知道买了什么：在当前屏幕上弹卡片让用户点选（见 [ItemPicker]） */
+    fun showItemPicker(p: ItemPrompt) {
+        runCatching { itemPicker.show(p) }
+    }
+
     override fun onDestroy() {
+        runCatching { itemPicker.dismiss() }
         instance = null
         mainScope.cancel()
         super.onDestroy()

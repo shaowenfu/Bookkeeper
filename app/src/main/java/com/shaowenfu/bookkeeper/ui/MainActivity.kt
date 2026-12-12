@@ -35,6 +35,8 @@ class MainActivity : ComponentActivity() {
     /** 正在给哪一笔补明细（拍小票 / 选图返回时用）；null = 自动匹配 */
     private var targetTxId: Long? = null
     private var receiptFile: File? = null
+    /** 这次拍的是小票还是商品 */
+    private var photoIsProduct = false
 
     private val pickImages =
         registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris ->
@@ -45,17 +47,25 @@ class MainActivity : ComponentActivity() {
     private val takePicture =
         registerForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
             val f = receiptFile
-            if (ok && f != null && f.length() > 0) vm.importReceiptPhoto(f, targetTxId) else f?.delete()
+            if (ok && f != null && f.length() > 0) {
+                if (photoIsProduct) vm.importProductPhoto(f, targetTxId) else vm.importReceiptPhoto(f, targetTxId)
+            } else f?.delete()
             receiptFile = null
         }
 
     private val pickBackup =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) vm.restore(uri) }
 
-    private fun takeReceipt(txId: Long?) {
+    private fun takeReceipt(txId: Long?) = takePhoto(txId, product = false)
+
+    /** 拍商品：拍买到的东西本身，认出是什么，补到这一笔（不传就补到最近一笔没明细的） */
+    private fun takeProduct(txId: Long?) = takePhoto(txId, product = true)
+
+    private fun takePhoto(txId: Long?, product: Boolean) {
         targetTxId = txId
+        photoIsProduct = product
         try {
-            val f = File(filesDir, "shots/receipt-${System.currentTimeMillis()}.jpg")
+            val f = File(filesDir, "shots/${if (product) "product" else "receipt"}-${System.currentTimeMillis()}.jpg")
             f.parentFile?.mkdirs()
             receiptFile = f
             takePicture.launch(FileProvider.getUriForFile(this, "$packageName.files", f))
@@ -68,6 +78,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         savedInstanceState?.getString("receipt_file")?.let { receiptFile = File(it) }
         savedInstanceState?.takeIf { it.containsKey("target_tx_id") }?.let { targetTxId = it.getLong("target_tx_id") }
+        photoIsProduct = savedInstanceState?.getBoolean("photo_is_product") ?: false
         enableEdgeToEdge()
         handleIntent(intent)
         setContent {
@@ -88,6 +99,7 @@ class MainActivity : ComponentActivity() {
                             pickImages.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         },
                         takeReceipt = ::takeReceipt,
+                        takeProduct = ::takeProduct,
                         // 有的文件管理器把 .json 认成别的类型，所以不限制类型，恢复时再校验内容
                         pickBackup = { pickBackup.launch(arrayOf("*/*")) },
                         share = { uri, mime ->
@@ -106,6 +118,7 @@ class MainActivity : ComponentActivity() {
         // 拍照时本页可能被系统回收，回来后要知道照片在哪、补到哪一笔
         receiptFile?.let { outState.putString("receipt_file", it.absolutePath) }
         targetTxId?.let { outState.putLong("target_tx_id", it) }
+        outState.putBoolean("photo_is_product", photoIsProduct)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -117,6 +130,12 @@ class MainActivity : ComponentActivity() {
         val tx = intent?.getLongExtra(EXTRA_TX_ID, -1L) ?: -1L
         val ev = intent?.getLongExtra(EXTRA_EVENT_ID, -1L) ?: -1L
         when {
+            tx > 0 && intent?.getStringExtra(EXTRA_ACTION) == ACTION_PRODUCT_PHOTO -> {
+                // 从屏幕上的记账卡片点“拍商品”进来：打开这笔，直接开相机
+                intent.removeExtra(EXTRA_ACTION)
+                nav.openTx(tx)
+                window.decorView.post { takeProduct(tx) }
+            }
             tx > 0 -> nav.openTx(tx)
             ev > 0 -> nav.openEvent(ev)
             intent?.hasExtra(EXTRA_EVENT_ID) == true -> nav.openEvents()
@@ -156,5 +175,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_TX_ID = "tx_id"
         const val EXTRA_EVENT_ID = "event_id"
+        const val EXTRA_ACTION = "action"
+        const val ACTION_PRODUCT_PHOTO = "product_photo"
     }
 }

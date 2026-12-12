@@ -35,6 +35,8 @@ data class ScreenActions(
     val pickImages: (Long?) -> Unit,
     /** 拍小票；参数同上 */
     val takeReceipt: (Long?) -> Unit,
+    /** 拍商品实物；参数是要补的交易 id，没有就补到最近一笔没明细的 */
+    val takeProduct: (Long?) -> Unit,
     val pickBackup: () -> Unit,
     val share: (Uri, String) -> Unit,
 )
@@ -91,10 +93,12 @@ fun MainScreen(vm: MainViewModel, nav: NavState, actions: ScreenActions) {
         ModalBottomSheet(onDismissRequest = { showAdd = false }, containerColor = c.paper, shape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)) {
             Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 28.dp)) {
                 Text("记一笔", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text("最快的记法：付完款停在成功页，长按两个音量键。下面是它记不到时的三种补法。",
+                Text("最快的记法：付完款停在成功页，长按两个音量键。下面是它记不到、或者想补上买了什么时的几种办法。",
                     fontSize = 13.sp, lineHeight = 20.sp, color = c.muted, modifier = Modifier.padding(top = 4.dp, bottom = 14.dp))
                 Box(Modifier.fillMaxWidth().height(1.5.dp).background(c.ink))
                 AddOption(BkIcon.Receipt, "拍小票", "逐行读出商品，自动贴到金额对得上的那笔付款") { showAdd = false; actions.takeReceipt(null) }
+                Rule()
+                AddOption(BkIcon.Photos, "拍商品", "没有小票？拍一下买到的东西，认出是什么，补到最近一笔") { showAdd = false; actions.takeProduct(null) }
                 Rule()
                 AddOption(BkIcon.Photos, "从相册选", "支付截图、订单详情、账单长截图，可以多选") { showAdd = false; actions.pickImages(null) }
                 Rule()

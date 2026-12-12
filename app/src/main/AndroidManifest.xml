@@ -103,6 +103,10 @@
         <receiver
             android:name=".recognize.UndoReceiver"
             android:exported="false" />
+        <!-- 通知上直接补商品：候选按钮 / 输入框 -->
+        <receiver
+            android:name=".recognize.ItemReceiver"
+            android:exported="false" />
 
         <!-- WorkManager 加急任务在 Android 11 及以下以前台服务运行，需要声明类型 -->
         <service

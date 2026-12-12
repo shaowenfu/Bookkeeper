@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shaowenfu.bookkeeper.data.Tx
+import com.shaowenfu.bookkeeper.insight.Habits
 import com.shaowenfu.bookkeeper.settings.BatteryGuide
 import java.util.Calendar
 import java.util.Date
@@ -64,6 +65,8 @@ internal fun HomeScreen(vm: MainViewModel, nav: NavState, actions: ScreenActions
     val budget by vm.budget.collectAsStateWithLifecycle()
     val failed by vm.failedCount.collectAsStateWithLifecycle()
     val h by vm.health.collectAsStateWithLifecycle()
+    val allItems by vm.allItems.collectAsStateWithLifecycle()
+    val habits = remember(txs, allItems) { Habits.insights(txs, allItems) }
     val r = remember(txs) { monthRange() }
 
     val month = remember(txs) { txs.filter { it.occurredAt >= r.start } }
@@ -147,6 +150,28 @@ internal fun HomeScreen(vm: MainViewModel, nav: NavState, actions: ScreenActions
             }
         }
         LinkText("问助手：哪些钱可以不花") { nav.ask("这个月哪些钱可以不花？按能省多少排序，给我具体建议") }
+
+        // 消费习惯：不用盖章，App 自己从账本里看出来的规律
+        if (habits.isNotEmpty()) {
+            Text("消费习惯", fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp))
+            Text("最近 30 天，同一家店的不同店名已经合在一起算。", fontSize = 12.sp, color = c.muted, modifier = Modifier.padding(top = 2.dp, bottom = 4.dp))
+            habits.take(5).forEachIndexed { i, hb ->
+                if (i > 0) Rule()
+                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.Top) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(hb.title, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        Text(hb.detail, fontSize = 13.sp, lineHeight = 19.sp, color = c.muted, modifier = Modifier.padding(top = 2.dp))
+                    }
+                    if (hb.saveCents > 0) {
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text("每月可省", fontSize = 11.sp, color = c.muted)
+                            NumText(Money.grouped(hb.saveCents).substringBefore('.'), 20.sp, color = c.sealText)
+                        }
+                    }
+                }
+            }
+            LinkText("问助手：我的消费习惯怎么改") { nav.ask("看看我最近的消费习惯，哪些可以改？按能省多少排序，说具体的店和次数") }
+        }
 
         // 分类占比：一条分段的线 + 图例
         if (byCat.isNotEmpty()) {
