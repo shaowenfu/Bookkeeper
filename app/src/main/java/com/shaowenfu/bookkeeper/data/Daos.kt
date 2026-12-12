@@ -39,6 +39,9 @@ interface TxDao {
     @Query("SELECT * FROM tx WHERE id = :id") fun observe(id: Long): Flow<Tx?>
     @Query("SELECT * FROM tx WHERE status != 'void' ORDER BY occurred_at DESC") fun observeActive(): Flow<List<Tx>>
     @Query("SELECT * FROM tx ORDER BY occurred_at ASC") suspend fun all(): List<Tx>
+    @Query("SELECT * FROM tx WHERE status != 'void' ORDER BY occurred_at ASC") suspend fun allActive(): List<Tx>
+    @Query("SELECT * FROM tx WHERE status != 'void' AND direction = 'expense' AND occurred_at >= :since ORDER BY occurred_at DESC")
+    suspend fun expensesSince(since: Long): List<Tx>
 
     /** 去重候选：同金额、同方向、时间在窗口内、未作废 */
     @Query(
@@ -56,6 +59,7 @@ interface TxDao {
 
     @Query("SELECT id FROM tx WHERE created_at = :createdAt AND amount_cents = :amount LIMIT 1")
     suspend fun findId(createdAt: Long, amount: Long): Long?
+    @Query("SELECT * FROM tx WHERE id IN (:ids)") suspend fun getMany(ids: List<Long>): List<Tx>
     @Query("UPDATE tx SET necessity = :necessity, updated_at = :now WHERE id = :id")
     suspend fun setNecessity(id: Long, necessity: String?, now: Long = System.currentTimeMillis())
 
@@ -81,6 +85,7 @@ interface LineItemDao {
     @Query("SELECT * FROM line_item WHERE tx_id = :txId ORDER BY id") fun observeForTx(txId: Long): Flow<List<LineItem>>
     @Query("SELECT COUNT(*) FROM line_item WHERE tx_id = :txId") suspend fun count(txId: Long): Int
     @Query("SELECT * FROM line_item ORDER BY tx_id, id") suspend fun all(): List<LineItem>
+    @Query("SELECT * FROM line_item ORDER BY tx_id, id") fun observeAll(): Flow<List<LineItem>>
 }
 
 @Dao
@@ -103,6 +108,7 @@ interface FeedbackDao {
 @Dao
 interface ChatDao {
     @Insert suspend fun insert(m: ChatMessage): Long
+    @Update suspend fun update(m: ChatMessage)
     @Query("SELECT * FROM chat_message ORDER BY id ASC") fun observeAll(): Flow<List<ChatMessage>>
     @Query("SELECT * FROM chat_message ORDER BY id ASC") suspend fun all(): List<ChatMessage>
     @Query("SELECT * FROM (SELECT * FROM chat_message ORDER BY id DESC LIMIT :n) ORDER BY id ASC") suspend fun recent(n: Int): List<ChatMessage>

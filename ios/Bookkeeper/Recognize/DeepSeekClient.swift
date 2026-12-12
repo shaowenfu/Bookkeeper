@@ -11,18 +11,32 @@ struct DeepSeekClient {
     let apiKey: String
     var timeout: TimeInterval = 90
 
+    /// 模型没给出正文（思考把输出额度用完了，或接口偶发返回空）。可以重试
+    struct EmptyOutput: LocalizedError {
+        let finishReason: String?
+        var errorDescription: String? { "模型返回空内容" + (finishReason.map { "（finish_reason=\($0)）" } ?? "") }
+    }
+
+    /// 识别用。关掉思考模式：deepseek-flash 默认先“思考”，文字多的订单页会把 max_tokens 用完，正文就是空的。
     func chat(model: String, system: String, user: String, imagesBase64: [String]) async throws -> String {
-        do {
-            return try await send(model: model, system: system, user: user, images: imagesBase64, jsonMode: true)
-        } catch let e as HTTPStatusError where e.code == 400 {
-            // 有的模型不支持 response_format，去掉再试一次
-            return try await send(model: model, system: system, user: user, images: imagesBase64, jsonMode: false)
+        var thinkingOff = true, jsonMode = true
+        for _ in 0..<3 {
+            do {
+                let out = try await send(model: model, system: system, user: user, images: imagesBase64, jsonMode: jsonMode, thinkingOff: thinkingOff)
+                return out
+            } catch let e as HTTPStatusError where e.code == 400 {
+                // 别家 OpenAI 兼容接口可能不认识这两个参数：去掉再试
+                if thinkingOff && e.body.localizedCaseInsensitiveContains("thinking") { thinkingOff = false }
+                else if jsonMode { jsonMode = false }
+                else { throw DeepSeekError(message: "HTTP 400：\(e.body.prefix(300))") }
+            }
         }
+        throw DeepSeekError(message: "接口参数不兼容")
     }
 
     private struct HTTPStatusError: Error { let code: Int; let body: String }
 
-    private func send(model: String, system: String, user: String, images: [String], jsonMode: Bool) async throws -> String {
+    private func send(model: String, system: String, user: String, images: [String], jsonMode: Bool, thinkingOff: Bool) async throws -> String {
         var content: [[String: Any]] = [["type": "text", "text": user]]
         for b64 in images {
             content.append(["type": "image_url", "image_url": ["url": "data:image/jpeg;base64,\(b64)"]])
@@ -34,9 +48,10 @@ struct DeepSeekClient {
                 ["role": "user", "content": content],
             ],
             "temperature": 0,
-            "max_tokens": 4000,
+            "max_tokens": 8000,
         ]
         if jsonMode { body["response_format"] = ["type": "json_object"] }
+        if thinkingOff { body["thinking"] = ["type": "disabled"] }
 
         guard let url = URL(string: baseURL + "/chat/completions") else { throw DeepSeekError(message: "接口地址不对：\(baseURL)") }
         var req = URLRequest(url: url, timeoutInterval: timeout)
@@ -49,7 +64,7 @@ struct DeepSeekClient {
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         let text = String(data: data, encoding: .utf8) ?? ""
         guard (200..<300).contains(code) else {
-            if code == 400 && jsonMode { throw HTTPStatusError(code: code, body: text) }
+            if code == 400 && (jsonMode || thinkingOff) { throw HTTPStatusError(code: code, body: text) }
             throw DeepSeekError(message: "HTTP \(code)：\(text.prefix(300))")
         }
         guard
@@ -57,7 +72,9 @@ struct DeepSeekClient {
             let choices = obj["choices"] as? [[String: Any]],
             let msg = choices.first?["message"] as? [String: Any]
         else { throw DeepSeekError(message: "返回格式不对：\(text.prefix(300))") }
-        return Self.stripFences((msg["content"] as? String) ?? "")
+        let out = Self.stripFences((msg["content"] as? String) ?? "")
+        if out.isEmpty { throw EmptyOutput(finishReason: choices.first?["finish_reason"] as? String) }
+        return out
     }
 
     static func stripFences(_ s: String) -> String {

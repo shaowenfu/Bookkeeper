@@ -7,6 +7,7 @@ import com.shaowenfu.bookkeeper.data.LineItem
 import com.shaowenfu.bookkeeper.data.RawEvent
 import com.shaowenfu.bookkeeper.data.Tx
 import com.shaowenfu.bookkeeper.data.TxEvent
+import com.shaowenfu.bookkeeper.insight.Brands
 import org.json.JSONArray
 import org.json.JSONObject
 import java.math.BigDecimal
@@ -40,6 +41,21 @@ object Ledger {
                 val o = arr.optJSONObject(0) ?: return@withTransaction
                 val items = parseItems(o.optJSONArray("items"), clean(o.optString("merchant")))
                 val now = System.currentTimeMillis()
+                if (raw.source.startsWith("product")) {
+                    // 拍商品：只认出买了什么，追加到这一笔，不动商户和已有明细
+                    if (items.isEmpty()) return@withTransaction
+                    val hadItems = db.lineItems().count(target.id) > 0
+                    // 这一笔原来没有明细、照片里只有一种东西：整笔钱就是它的
+                    val filled = if (!hadItems && items.size == 1 && items[0].amountCents == null) {
+                        listOf(items[0].copy(amountCents = target.amountCents))
+                    } else items
+                    db.lineItems().insertAll(filled.map { it.copy(txId = target.id, rawEventId = raw.id) })
+                    val merged = target.copy(updatedAt = now, category = target.category ?: clean(o.optString("category")))
+                    db.txs().update(merged)
+                    db.txEvents().insert(TxEvent(target.id, raw.id, "enrich"))
+                    outcomes += Outcome(merged, merged = true)
+                    return@withTransaction
+                }
                 val merged = target.copy(
                     updatedAt = now,
                     merchant = target.merchant ?: normMerchant(clean(o.optString("merchant"))),
@@ -103,7 +119,7 @@ object Ledger {
                     outcomes += Outcome(merged, merged = true)
                 } else {
                     // 这个商户以前手动改过分类 / 必要性的，直接沿用
-                    val rule = merchant?.let { db.rules().get(it) }
+                    val rule = merchant?.let { db.rules().get(it) ?: Brands.ruleFor(it, db.rules().all()) }
                     val tx = Tx(
                         createdAt = now, updatedAt = now,
                         occurredAt = occurredAt, timeEstimated = estimated,

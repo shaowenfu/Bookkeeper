@@ -18,6 +18,37 @@ enum Ledger {
         var outcomes: [Outcome] = []
         var touched = Set<UUID>()
 
+        // 用户指定了补到哪一笔（拍小票 / 拍商品）：不走金额匹配
+        if let tid = raw.targetTxId,
+           let target = try ctx.fetch(FetchDescriptor<Tx>(predicate: #Predicate { $0.id == tid })).first {
+            guard let o = arr.first else { return [] }
+            let items = parseItems(o["items"])
+            let existing = try ctx.fetch(FetchDescriptor<LineItem>(predicate: #Predicate { $0.txId == tid }))
+            if raw.source.hasPrefix("product") {
+                // 拍商品：只追加，不动已有明细和商户
+                guard !items.isEmpty else { return [] }
+                var list = items
+                if existing.isEmpty && items.count == 1 && items[0].2 == nil { list = [(items[0].0, items[0].1, target.amountCents)] }
+                for (i, it) in list.enumerated() {
+                    ctx.insert(LineItem(txId: tid, name: it.0, qty: it.1, amountCents: it.2, rawEventId: raw.id, position: existing.count + i))
+                }
+            } else {
+                // 小票：替换现有明细，补空缺字段
+                if !items.isEmpty {
+                    existing.forEach { ctx.delete($0) }
+                    insert(items, txId: tid, rawId: raw.id, ctx)
+                }
+                target.merchant = target.merchant ?? clean(o["merchant"])
+                target.channel = target.channel ?? clean(o["channel"])
+                target.funding = target.funding ?? clean(o["funding"])
+            }
+            if target.category == nil || target.category == "其他" { target.category = clean(o["category"]) ?? target.category }
+            target.updatedAt = .now
+            target.link(raw.id)
+            try ctx.save()
+            return [Outcome(tx: target, merged: true)]
+        }
+
         for o in arr {
             guard let cents = parseCents(o["amount"]), cents > 0 else { continue }
             let direction = (o["direction"] as? String).flatMap { directions.contains($0) ? $0 : nil } ?? "expense"
@@ -109,8 +140,15 @@ enum Ledger {
         guard let arr = v as? [[String: Any]] else { return [] }
         return arr.compactMap { o in
             guard let name = clean(o["name"]) else { return nil }
-            return (name, (o["qty"] as? NSNumber)?.doubleValue, parseCents(o["amount"]))
+            return (name, (o["qty"] as? NSNumber)?.doubleValue, parseSignedCents(o["amount"]))
         }
+    }
+
+    /// 商品行的金额保留正负：优惠、减免是负数
+    static func parseSignedCents(_ v: Any?) -> Int? {
+        guard let c = parseCents(v) else { return nil }
+        let s = ((v as? String) ?? (v as? NSNumber)?.stringValue ?? "").trimmingCharacters(in: .whitespaces)
+        return s.hasPrefix("-") || s.hasPrefix("−") ? -c : c
     }
 
     static func clean(_ v: Any?) -> String? {

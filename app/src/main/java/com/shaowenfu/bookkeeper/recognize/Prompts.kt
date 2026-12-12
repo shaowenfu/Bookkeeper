@@ -44,7 +44,8 @@ object Prompts {
 - merchant 被弹窗或通知横幅挡住、看不全时，confidence 不要高于 0.7，并在 notes 里说明。
 - 广告、推荐商品、“猜你喜欢”不是交易。
 - 自动续费、代扣、月付扣款、自动还款标 is_auto_debit = true。月付或信用账单的还款用 direction = repayment。
-- category 按买的东西选；看不出来选“其他”。
+- category 按买的东西选；看不出来选“其他”。饭卡、校园卡、食堂充值选“餐饮”；话费、电费、水费、燃气、宽带选“住房与生活缴费”。
+- 订单详情页文字很多（物流、售后、推荐），只看实付款、店铺名、商品行和下单 / 付款时间，其余忽略。
 - 屏幕上没有任何交易时，transactions 为空数组。
 - 多张图片是同一张长截图从上到下切开的片段，相邻片段有重叠，重叠部分的同一笔只输出一次。
 """.trimIndent()
@@ -70,8 +71,14 @@ object Prompts {
 
     fun appName(pkg: String?): String? = pkg?.let { appNames[it] }
 
-    fun user(createdAt: Long, packageName: String?, imageParts: Int, maskedText: String?, receipt: Boolean = false): String = buildString {
-        if (receipt) append("这是一张购物小票或订单明细的照片 / 截图，重点是把每一行商品（名称、数量、金额）列全。")
+    /** 拍商品：照片里是买到的东西本身，不是小票。只要认出是什么 */
+    const val PRODUCT_HINT = "这是用户拍的商品实物照片，不是小票，也不是付款页。请认出照片里买的是什么：" +
+        "transactions 只输出一笔，amount 填 null，merchant 填 null；items 里每种商品一行，name 写看得清的 品牌 + 品名 + 规格（如 “农夫山泉 饮用天然水 550ml”），" +
+        "认不出品牌就写通用名（如 “红富士苹果”）；qty 是照片里同一种商品的件数；只有价签上清楚写着价格时才填 amount，否则 null。category 按商品选。"
+
+    fun user(createdAt: Long, packageName: String?, imageParts: Int, maskedText: String?, receipt: Boolean = false, product: Boolean = false): String = buildString {
+        if (product) append(PRODUCT_HINT)
+        else if (receipt) append("这是一张购物小票或订单明细的照片 / 截图，重点是把每一行商品（名称、数量、金额）列全。")
         append("当前时间：").append(SimpleDateFormat("yyyy-MM-dd HH:mm EEEE", Locale.CHINA).format(Date(createdAt))).append("。")
         if (packageName != null) {
             append("截图时的前台 App：").append(appName(packageName) ?: packageName).append("（").append(packageName).append("）。")

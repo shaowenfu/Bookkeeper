@@ -143,6 +143,11 @@ data class ChatMessage(
     /** 助手这次回答查了哪些 SQL（换行分隔），用于核对数字 */
     val sql: String? = null,
     @ColumnInfo(name = "is_error") val isError: Boolean = false,
+    /**
+     * 助手提议的改账操作（JSON）：{"ids":[…],"set":{"category":…},"summary":"…"}。
+     * 用户点了确认才执行，执行后加上 "applied_at"。
+     */
+    val action: String? = null,
 )
 
 /** 改过一次分类 / 必要性后，同一商户以后自动沿用 */

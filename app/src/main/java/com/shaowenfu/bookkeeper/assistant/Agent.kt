@@ -3,6 +3,7 @@ package com.shaowenfu.bookkeeper.assistant
 import android.content.Context
 import com.shaowenfu.bookkeeper.data.AppDatabase
 import com.shaowenfu.bookkeeper.data.ChatMessage
+import com.shaowenfu.bookkeeper.insight.Habits
 import com.shaowenfu.bookkeeper.recognize.DeepSeekClient
 import com.shaowenfu.bookkeeper.recognize.Prompts
 import com.shaowenfu.bookkeeper.settings.Prefs
@@ -21,7 +22,7 @@ import java.util.Locale
  * 发给模型的只有它查询到的那部分数据，不会整库上传。
  */
 object Agent {
-    data class Reply(val text: String, val html: String?, val sqls: List<String>)
+    data class Reply(val text: String, val html: String?, val sqls: List<String>, val action: String? = null)
 
     private const val MAX_ROUNDS = 6
     private const val MAX_ROWS = 200
@@ -30,10 +31,12 @@ object Agent {
     private val SQL_BLOCK = Regex("```sql\\s*([\\s\\S]*?)```", RegexOption.IGNORE_CASE)
     private val HTML_BLOCK = Regex("```html\\s*([\\s\\S]*?)```", RegexOption.IGNORE_CASE)
     private val HTML_OPEN = Regex("```html\\s*([\\s\\S]*)$", RegexOption.IGNORE_CASE)
+    private val ACTION_BLOCK = Regex("```action\\s*([\\s\\S]*?)```", RegexOption.IGNORE_CASE)
+    private val NECESSITIES = setOf("need", "want", "waste")
     private val WRITE_WORDS =
         Regex("\\b(insert|update|delete|drop|alter|create|attach|detach|pragma|vacuum|reindex)\\b", RegexOption.IGNORE_CASE)
 
-    private fun system(now: Long, budgetCents: Long): String = """
+    private fun system(now: Long, budgetCents: Long, habits: String): String = """
 你是“细账”App 里的支出助手。用户的目标是：看清钱花在哪，尽可能减少不必要的开销。
 现在是 ${SimpleDateFormat("yyyy-MM-dd HH:mm EEEE", Locale.CHINA).format(Date(now))}。${if (budgetCents > 0) "用户设的每月预算是 ${budgetCents / 100} 元。" else "用户还没有设每月预算。"}
 
@@ -59,6 +62,12 @@ line_item（一笔交易里的商品明细，不是每笔都有）
 - id, tx_id（对应 tx.id）, name TEXT 商品名, qty REAL 数量, amount_cents INTEGER 该行金额（分；优惠减免是负数）
 
 统计“花了多少”默认指：direction='expense' 的合计减去 direction='refund' 的合计，且 status != 'void'。
+repayment（月付 / 信用卡还款）不算支出，它还的钱在当初消费时已经记过了。
+
+同一家店在不同页面上的名字不一样，例如“煲仔皇北京海淀大悦城店”和“煲仔皇煲仔饭专门店（北京海淀…”都是煲仔皇。按商户统计时先看有哪些相近的店名，用 merchant LIKE '%品牌%' 合在一起算。
+
+## App 已经从账本里看出的消费习惯（最近 30 天，供参考，具体数字仍以查询为准）
+${habits.ifBlank { "（账本还太少，暂时看不出）" }}
 
 ## 怎么回答
 1. 需要数据时，只输出一个或多个 ```sql 代码块，不要输出别的文字。每个代码块一条 SELECT 语句（只读，可以用 WITH、JOIN、聚合）。我会执行并把结果发给你，你可以继续查，最多 5 轮。
@@ -73,6 +82,16 @@ line_item（一笔交易里的商品明细，不是每笔都有）
    - 数字直接写进 HTML，金额写成“¥12.34”。
 5. 用户问怎么省钱时，要具体到商户、商品或习惯，按“能省多少”排序，给出可执行的建议；不要说教。
 6. 回答简洁，不用 Markdown 标题和表格，可以用短句和换行。
+7. 用户说“我的消费习惯”“我是不是总在……”时，结合上面的习惯和查询结果，指出具体的店、频率、金额和能省多少，不要泛泛而谈。
+
+## 改账
+你不能直接改数据库，但可以提议修改，用户点确认后由 App 执行。用户要求改分类、必要性或备注时（例如“把煲仔皇都记成餐饮”“这几笔标成不必要”）：
+1. 先用 SQL 查出要改的那些交易的 id，确认范围对；
+2. 在最终回答里附一个 ```action 代码块，内容是一个 JSON：{"ids": [1, 5, 7], "set": {"category": "餐饮"}, "summary": "把 3 笔煲仔皇的分类改成 餐饮"}
+   - set 里只能有 category（取值同上面的分类）、necessity（need / want / waste）、note 这三个字段，可以同时改几个；
+   - ids 只放确实要改的交易，最多 200 个；
+3. 文字里说清楚要改哪几笔、改成什么，并提示“点下面的按钮确认后生效”。不要说“已经改好了”。
+如果查出来已经是用户要的值，就直说不用改，不要附 action。
 """.trimIndent()
 
     suspend fun ask(context: Context, history: List<ChatMessage>, question: String): Reply {
@@ -81,7 +100,9 @@ line_item（一笔交易里的商品明细，不是每笔都有）
         if (prefs.apiKey.isBlank()) error("还没填 DeepSeek API Key，到“我的 → 设置”里填写")
         val client = DeepSeekClient(prefs.baseUrl, prefs.apiKey)
 
-        val messages = JSONArray().put(JSONObject().put("role", "system").put("content", system(System.currentTimeMillis(), prefs.monthlyBudgetCents)))
+        val db = AppDatabase.get(app)
+        val habits = runCatching { Habits.summary(db.txs().all(), db.lineItems().all()) }.getOrDefault("")
+        val messages = JSONArray().put(JSONObject().put("role", "system").put("content", system(System.currentTimeMillis(), prefs.monthlyBudgetCents, habits)))
         history.filter { !it.isError }.takeLast(8).forEach { m ->
             val content = m.text + if (m.html != null) "\n（这条回答附带了一张图表）" else ""
             messages.put(JSONObject().put("role", if (m.role == "user") "user" else "assistant").put("content", content))
@@ -112,10 +133,38 @@ line_item（一笔交易里的商品明细，不是每笔都有）
 
     private fun finalReply(out: String, sqls: List<String>): Reply {
         // 回答太长被截断时，html 代码块可能没有收尾
-        val html = (HTML_BLOCK.find(out) ?: HTML_OPEN.find(out))?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
-        val text = out.replace(HTML_BLOCK, "").replace(HTML_OPEN, "").replace(SQL_BLOCK, "").trim()
-        return Reply(text.ifEmpty { if (html != null) "图表如下：" else "（助手没有返回内容，换个问法再试一次）" }, html, sqls)
+        val action = ACTION_BLOCK.find(out)?.groupValues?.get(1)?.let { validAction(it) }
+        val rest = out.replace(ACTION_BLOCK, "")
+        val html = (HTML_BLOCK.find(rest) ?: HTML_OPEN.find(rest))?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+        val text = rest.replace(HTML_BLOCK, "").replace(HTML_OPEN, "").replace(SQL_BLOCK, "").trim()
+        return Reply(text.ifEmpty { if (html != null) "图表如下：" else "（助手没有返回内容，换个问法再试一次）" }, html, sqls, action)
     }
+
+    /** 检查助手给的改账 JSON：只允许改分类 / 必要性 / 备注，值必须合法。不合法就丢掉，不给按钮 */
+    fun validAction(raw: String): String? {
+        return try {
+            val o = JSONObject(raw.trim())
+            val ids = o.getJSONArray("ids")
+            if (ids.length() == 0 || ids.length() > 200) return null
+            for (i in 0 until ids.length()) ids.getLong(i)
+            val set = o.getJSONObject("set")
+            val clean = JSONObject()
+            if (set.has("category") && set.optString("category") in Prompts.CATEGORIES) clean.put("category", set.optString("category"))
+            if (set.has("necessity") && set.optString("necessity") in NECESSITIES) clean.put("necessity", set.optString("necessity"))
+            if (set.has("note")) clean.put("note", set.optString("note").take(200))
+            if (clean.length() == 0) return null
+            JSONObject().put("ids", ids).put("set", clean).put("summary", o.optString("summary").take(120)).toString()
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** 从一个已校验的 action 里取出要改的 id 和字段 */
+    fun parseAction(action: String): Pair<List<Long>, JSONObject>? = runCatching {
+        val o = JSONObject(action)
+        val arr = o.getJSONArray("ids")
+        (0 until arr.length()).map { arr.getLong(it) } to o.getJSONObject("set")
+    }.getOrNull()
 
     /** 只读执行一条查询，结果整理成紧凑的文本表格。出错时把错误原样交回模型，让它改写。 */
     private fun runQuery(context: Context, sql: String): String {

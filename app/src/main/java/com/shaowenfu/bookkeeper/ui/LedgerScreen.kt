@@ -320,10 +320,14 @@ internal fun TxDetail(vm: MainViewModel, id: Long, actions: ScreenActions, onBac
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 InkButton(onClick = { actions.takeReceipt(t.id) }, Modifier.weight(1f)) { Text(if (items.isEmpty()) "拍小票" else "重拍小票") }
-                LineButton(onClick = { actions.pickImages(t.id) }, Modifier.weight(1f)) { Text("选订单截图") }
+                InkButton(onClick = { actions.takeProduct(t.id) }, Modifier.weight(1f)) { Text("拍商品") }
             }
-            LineButton(onClick = { editing = LineItem(txId = t.id, name = "") }, Modifier.fillMaxWidth()) { Text("加一行商品") }
-            if (items.isNotEmpty()) Text("点小票上的任意一行可以改；重拍小票会替换现有明细。", fontSize = 12.sp, color = c.muted)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                LineButton(onClick = { actions.pickImages(t.id) }, Modifier.weight(1f)) { Text("选订单截图") }
+                LineButton(onClick = { editing = LineItem(txId = t.id, name = "") }, Modifier.weight(1f)) { Text("加一行商品") }
+            }
+            Text(if (items.isNotEmpty()) "点小票上的任意一行可以改。重拍小票会替换现有明细，拍商品是往后加。" else "没有小票就拍一下买到的东西，认出来补在这里。",
+                fontSize = 12.sp, color = c.muted)
 
             if (editOpen) {
                 Rule(strong = true)

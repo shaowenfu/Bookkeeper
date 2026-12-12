@@ -7,6 +7,7 @@ struct LedgerView: View {
 
     @Query(filter: #Predicate<Tx> { $0.status == "confirmed" }, sort: \Tx.occurredAt, order: .reverse)
     private var txs: [Tx]
+    @Query private var allItems: [LineItem]
     @AppStorage("setup_done") private var setupDone = false
     @State private var picked: [PhotosPickerItem] = []
     @State private var importing = false
@@ -48,6 +49,30 @@ struct LedgerView: View {
                         .buttonStyle(.bordered)
                         .disabled(importing)
                         .padding(.top, 6)
+                    }
+                }
+                let habits = Habits.insights(txs, allItems)
+                if !habits.isEmpty {
+                    Section {
+                        ForEach(habits.prefix(5)) { h in
+                            HStack(alignment: .top) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(h.title).fontWeight(.medium)
+                                    Text(h.detail).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if h.saveCents > 0 {
+                                    VStack(alignment: .trailing, spacing: 0) {
+                                        Text("每月可省").font(.caption2).foregroundStyle(.secondary)
+                                        Text(Habits.yuan(h.saveCents)).font(.headline).monospacedDigit().foregroundStyle(.red)
+                                    }
+                                }
+                            }
+                        }
+                    } header: {
+                        Text("消费习惯")
+                    } footer: {
+                        Text("最近 30 天，同一家店的不同店名已经合在一起算。")
                     }
                 }
                 if !setupDone || AppSettings.apiKey.isEmpty {

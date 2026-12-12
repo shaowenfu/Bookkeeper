@@ -13,6 +13,8 @@ final class Recognizer {
         let event: RawEvent
         let outcomes: [Ledger.Outcome]
         let error: String?
+        /// 新记的、还不知道买了什么的那几笔：通知上给候选商品按钮和输入框
+        var prompts: [UUID: ItemPrompt] = [:]
     }
 
     /// 处理所有待识别的截图（打开 App 时调用）
@@ -60,20 +62,17 @@ final class Recognizer {
         do {
             let parts = try ImagePrep.prepareForUpload(url)
             let client = DeepSeekClient(baseURL: AppSettings.baseURL, apiKey: key, timeout: timeout)
-            let out = try await client.chat(
-                model: model, system: Prompts.system,
-                user: Prompts.user(createdAt: e.createdAt, imageParts: parts.count), imagesBase64: parts
-            )
+            let user = Prompts.user(createdAt: e.createdAt, imageParts: parts.count, source: e.source)
+            // 空内容多半是偶发的，马上再试一次；还不行就标失败，下次打开 App 时自动重试
+            let out: String
+            do {
+                out = try await client.chat(model: model, system: Prompts.system, user: user, imagesBase64: parts)
+            } catch is DeepSeekClient.EmptyOutput {
+                out = try await client.chat(model: model, system: Prompts.system, user: user, imagesBase64: parts)
+            }
             e.latencyMs = Int(Date().timeIntervalSince(start) * 1000)
             e.processedAt = .now
             e.resultJson = out
-            if out.isEmpty {
-                // 模型偶尔对非付款页返回空内容，重试也一样，按“没有交易”处理
-                e.status = RawEvent.noTx
-                e.lastError = "模型返回空内容"
-                try? ctx.save()
-                return Result(event: e, outcomes: [], error: nil)
-            }
             guard let json = try JSONSerialization.jsonObject(with: Data(out.utf8)) as? [String: Any] else {
                 throw DeepSeekError(message: "模型输出不是 JSON：\(out.prefix(200))")
             }
@@ -81,7 +80,13 @@ final class Recognizer {
             e.status = outcomes.isEmpty ? RawEvent.noTx : RawEvent.done
             e.lastError = nil
             try? ctx.save()
-            return Result(event: e, outcomes: outcomes, error: nil)
+            var r = Result(event: e, outcomes: outcomes, error: nil)
+            for o in outcomes where !o.merged && o.tx.direction == "expense" {
+                let tid = o.tx.id
+                let n = (try? ctx.fetchCount(FetchDescriptor<LineItem>(predicate: #Predicate { $0.txId == tid }))) ?? 0
+                if n == 0 { r.prompts[tid] = ItemPrompt(tx: o.tx, suggestions: Suggest.items(ctx, for: o.tx), nudge: Habits.nudge(ctx, for: o.tx)) }
+            }
+            return r
         } catch {
             e.status = RawEvent.failed
             e.lastError = error.localizedDescription
@@ -92,10 +97,11 @@ final class Recognizer {
     }
 
     /// 保存一张图并建一条识别记录
-    func enqueue(imageData: Data, source: String) throws -> RawEvent {
+    func enqueue(imageData: Data, source: String, targetTxId: UUID? = nil) throws -> RawEvent {
         let jpeg = ImagePrep.jpegData(from: imageData) ?? imageData
         let name = try Storage.saveImage(jpeg, prefix: source == "back_tap" ? "" : "import-")
         let e = RawEvent(source: source, imageName: name)
+        e.targetTxId = targetTxId
         let ctx = Storage.container.mainContext
         ctx.insert(e)
         try ctx.save()

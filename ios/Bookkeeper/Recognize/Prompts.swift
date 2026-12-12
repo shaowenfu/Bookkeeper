@@ -38,16 +38,26 @@ enum Prompts {
 - 账单列表、交易明细要逐行输出每一笔，按屏幕从上到下的顺序。
 - 广告、推荐商品、“猜你喜欢”不是交易。
 - 自动续费、代扣、月付扣款、自动还款标 is_auto_debit = true。月付或信用账单的还款用 direction = repayment。
-- category 按买的东西选；看不出来选“其他”。
+- category 按买的东西选；看不出来选“其他”。饭卡、校园卡、食堂充值选“餐饮”；话费、电费、水费、燃气、宽带选“住房与生活缴费”。
+- items 只填屏幕上逐行列出的商品或费用（含打包费、配送费）；优惠、满减、红包这类减免行的 amount 用负数，如 "-3.00"。屏幕上没有商品明细就填空数组，不要把商户名当商品。
+- 订单详情页文字很多（物流、售后、推荐），只看实付款、店铺名、商品行和下单 / 付款时间，其余忽略。
 - 屏幕上没有任何交易时，transactions 为空数组。
 - 多张图片是同一张长截图从上到下切开的片段，相邻片段有重叠，重叠部分的同一笔只输出一次。
 """
 
-    static func user(createdAt: Date, imageParts: Int) -> String {
+    /// 拍商品：照片里是买到的东西本身，不是小票。与 Android 版 PRODUCT_HINT 一致
+    static let productHint = "这是用户拍的商品实物照片，不是小票，也不是付款页。请认出照片里买的是什么：" +
+        "transactions 只输出一笔，amount 填 null，merchant 填 null；items 里每种商品一行，name 写看得清的 品牌 + 品名 + 规格（如 “农夫山泉 饮用天然水 550ml”），" +
+        "认不出品牌就写通用名（如 “红富士苹果”）；qty 是照片里同一种商品的件数；只有价签上清楚写着价格时才填 amount，否则 null。category 按商品选。"
+
+    static func user(createdAt: Date, imageParts: Int, source: String = "") -> String {
         let f = DateFormatter()
         f.locale = Locale(identifier: "zh_CN")
         f.dateFormat = "yyyy-MM-dd HH:mm EEEE"
-        var s = "当前时间：\(f.string(from: createdAt))。"
+        var s = ""
+        if source.hasPrefix("product") { s += productHint }
+        else if source.hasPrefix("receipt") { s += "这是一张购物小票或订单明细的照片 / 截图，重点是把每一行商品（名称、数量、金额）列全。" }
+        s += "当前时间：\(f.string(from: createdAt))。"
         if imageParts == 1 { s += "附一张截图。" }
         else if imageParts > 1 { s += "附同一张长截图从上到下切成的 \(imageParts) 段。" }
         return s

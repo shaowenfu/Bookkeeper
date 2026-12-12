@@ -2,6 +2,12 @@ package com.shaowenfu.bookkeeper.recognize
 
 import android.content.Context
 import com.shaowenfu.bookkeeper.capture.Images
+import com.shaowenfu.bookkeeper.capture.ScreenReaderService
+import com.shaowenfu.bookkeeper.insight.Habits
+import com.shaowenfu.bookkeeper.insight.ItemPrompt
+import com.shaowenfu.bookkeeper.insight.Suggest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.shaowenfu.bookkeeper.capture.Masking
 import com.shaowenfu.bookkeeper.data.AppDatabase
 import com.shaowenfu.bookkeeper.data.RawEvent
@@ -47,19 +53,16 @@ object Recognizer {
         val attempt = e.copy(attempts = e.attempts + 1, model = prefs.model)
         try {
             val parts = image?.let { Images.prepareForUpload(it) }.orEmpty()
-            val out = DeepSeekClient(prefs.baseUrl, prefs.apiKey).chat(
-                prefs.model, Prompts.SYSTEM, Prompts.user(e.createdAt, e.packageName, parts.size, text, receipt = e.source.startsWith("receipt")), parts,
+            val client = DeepSeekClient(prefs.baseUrl, prefs.apiKey)
+            val user = Prompts.user(
+                e.createdAt, e.packageName, parts.size, text,
+                receipt = e.source.startsWith("receipt"), product = e.source.startsWith("product"),
             )
-            if (out.isBlank()) {
-                // 模型偶尔对非付款页（如本 App 自己的页面）返回空内容，重试也一样，按“没有交易”处理
-                dao.update(
-                    attempt.copy(
-                        status = RawEvent.STATUS_NO_TX, resultJson = out, lastError = "模型返回空内容",
-                        latencyMs = System.currentTimeMillis() - start, processedAt = System.currentTimeMillis(),
-                    )
-                )
-                Notifier.noTransaction(app, e)
-                return
+            // 空内容多半是偶发的，马上再试一次；还不行就标失败，下次打开 App / 长按时自动重试（以前当成“没有交易”直接放弃了）
+            val out = try {
+                client.chat(prefs.model, Prompts.SYSTEM, user, parts)
+            } catch (empty: DeepSeekClient.EmptyOutputException) {
+                client.chat(prefs.model, Prompts.SYSTEM, user, parts)
             }
             val json = JSONObject(out)
             val outcomes = Ledger.apply(app, attempt, json)
@@ -70,7 +73,7 @@ object Recognizer {
                     latencyMs = System.currentTimeMillis() - start, processedAt = System.currentTimeMillis(),
                 )
             )
-            if (outcomes.isEmpty()) Notifier.noTransaction(app, e) else Notifier.recorded(app, e, outcomes)
+            if (outcomes.isEmpty()) Notifier.noTransaction(app, e) else afterRecorded(app, e, outcomes)
         } catch (ex: Exception) {
             val failed = attempt.copy(
                 status = RawEvent.STATUS_FAILED,
@@ -80,5 +83,25 @@ object Recognizer {
             dao.update(failed)
             if (failed.attempts >= RawEvent.MAX_ATTEMPTS) Notifier.failed(app, failed)
         }
+    }
+
+    /**
+     * 记上之后：发通知；新记的一笔如果不知道买了什么，就在当前屏幕上弹一张小卡片让用户点选（不用回 App 手填）。
+     * 只对“长按 / 磁贴 / 唤醒”这种付完款当场截的屏弹，相册批量导入的不弹。
+     */
+    private suspend fun afterRecorded(app: Context, e: RawEvent, outcomes: List<Ledger.Outcome>) {
+        val db = AppDatabase.get(app)
+        val live = e.source == ScreenReaderService.TRIGGER_SHORTCUT || e.source == ScreenReaderService.TRIGGER_AUTO_WAKE ||
+            e.source == ScreenReaderService.TRIGGER_TILE
+        val prompts = HashMap<Long, ItemPrompt>()
+        for (o in outcomes) {
+            val t = o.tx
+            if (o.merged || t.direction != "expense" || db.lineItems().count(t.id) > 0) continue
+            prompts[t.id] = ItemPrompt(t, Suggest.items(db, t), Habits.nudge(db, t))
+        }
+        Notifier.recorded(app, e, outcomes, prompts)
+        if (!live) return
+        val first = prompts.values.firstOrNull() ?: return
+        withContext(Dispatchers.Main) { ScreenReaderService.instance?.showItemPicker(first) }
     }
 }

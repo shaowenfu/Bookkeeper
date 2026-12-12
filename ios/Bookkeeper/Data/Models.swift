@@ -18,6 +18,8 @@ final class RawEvent {
     var resultJson: String?
     var latencyMs: Int?
     var processedAt: Date?
+    /// 拍小票 / 拍商品时指定补到哪一笔；为空时按金额和时间自动匹配
+    var targetTxId: UUID? = nil
 
     init(source: String, imageName: String?, createdAt: Date = .now) {
         self.id = UUID()

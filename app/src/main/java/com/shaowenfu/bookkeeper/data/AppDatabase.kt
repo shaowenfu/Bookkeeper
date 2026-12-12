@@ -16,7 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         RawEvent::class, Tx::class, TxEvent::class, LineItem::class, ServiceEvent::class,
         Feedback::class, ChatMessage::class, MerchantRule::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -53,11 +53,18 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** 0.5.x（v2）→ 0.6.0（v3）：助手可以提议改账，确认后执行 */
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE chat_message ADD COLUMN action TEXT")
+            }
+        }
+
         fun get(context: Context): AppDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
                     context.applicationContext, AppDatabase::class.java, "bookkeeper.db",
-                ).addMigrations(MIGRATION_1_2).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
             }
     }
 }

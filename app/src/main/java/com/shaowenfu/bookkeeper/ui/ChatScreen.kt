@@ -38,6 +38,7 @@ private val SUGGESTIONS = listOf(
     "这个月钱都花在哪了？画个图",
     "最近 7 天每天花了多少",
     "我在哪些商户花得最多",
+    "看看我的消费习惯，哪些可以改",
 )
 
 @Composable
@@ -80,7 +81,7 @@ internal fun ChatScreen(vm: MainViewModel, nav: NavState) {
                     }
                 }
             }
-            items(messages, key = { it.id }) { m -> Bubble(m) }
+            items(messages, key = { it.id }) { m -> Bubble(m) { vm.applyAction(m) } }
             if (busy) item(key = "busy") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(16.dp), color = c.ink, strokeWidth = 2.dp)
@@ -120,7 +121,7 @@ internal fun ChatScreen(vm: MainViewModel, nav: NavState) {
 
 /** 我的问题是一块墨色；助手的回答直接写在纸上，不套气泡 */
 @Composable
-private fun Bubble(m: ChatMessage) {
+private fun Bubble(m: ChatMessage, onApply: () -> Unit) {
     val c = LocalBk.current
     val user = m.role == "user"
     var showSql by remember { mutableStateOf(false) }
@@ -138,6 +139,7 @@ private fun Bubble(m: ChatMessage) {
             }
         }
         m.html?.let { Spacer(Modifier.height(12.dp)); HtmlCard(it) }
+        m.action?.let { a -> Spacer(Modifier.height(12.dp)); ActionCard(a, onApply) }
         if (!user && m.sql != null) {
             LinkText(if (showSql) "收起查询" else "数字是怎么算的") { showSql = !showSql }
             if (showSql) {
@@ -146,6 +148,33 @@ private fun Bubble(m: ChatMessage) {
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(c.slip).border(1.dp, c.rule, RoundedCornerShape(4.dp)).padding(10.dp))
                 }
             }
+        }
+    }
+}
+
+/** 助手提议的改账：写清楚要改什么，点确认才执行；执行过的显示结果 */
+@Composable
+private fun ActionCard(action: String, onApply: () -> Unit) {
+    val c = LocalBk.current
+    val o = remember(action) { runCatching { org.json.JSONObject(action) }.getOrNull() } ?: return
+    val applied = o.has("applied_at")
+    val n = o.optJSONArray("ids")?.length() ?: 0
+    val set = o.optJSONObject("set")
+    val what = buildList {
+        set?.optString("category")?.takeIf { set.has("category") }?.let { add("分类改成 $it") }
+        set?.optString("necessity")?.takeIf { set.has("necessity") }?.let { add("盖“${necessityLabel(it)}”") }
+        if (set?.has("note") == true) add("备注改成“${set.optString("note")}”")
+    }.joinToString("，")
+    val shape = RoundedCornerShape(4.dp)
+    Column(Modifier.fillMaxWidth().clip(shape).background(c.slip).border(1.dp, c.ruleStrong, shape).padding(14.dp)) {
+        Text(o.optString("summary").ifBlank { "修改 $n 笔：$what" }, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Text("$n 笔，$what", fontSize = 13.sp, color = c.muted, modifier = Modifier.padding(top = 2.dp))
+        Spacer(Modifier.height(10.dp))
+        if (applied) {
+            Text("已修改 ${o.optInt("applied_count", n)} 笔", fontSize = 14.sp, color = c.green)
+        } else {
+            InkButton(onClick = onApply) { Text("确认修改") }
+            Text("同一商户以后也会自动沿用。", fontSize = 12.sp, color = c.muted, modifier = Modifier.padding(top = 6.dp))
         }
     }
 }

@@ -10,6 +10,8 @@ import com.shaowenfu.bookkeeper.BuildConfig
 import com.shaowenfu.bookkeeper.assistant.Agent
 import com.shaowenfu.bookkeeper.data.AppDatabase
 import com.shaowenfu.bookkeeper.data.ChatMessage
+import com.shaowenfu.bookkeeper.insight.Brands
+import com.shaowenfu.bookkeeper.insight.Habits
 import com.shaowenfu.bookkeeper.data.Feedback
 import com.shaowenfu.bookkeeper.data.MerchantRule
 import com.shaowenfu.bookkeeper.export.BackupRestore
@@ -69,6 +71,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 有商品明细的交易 id */
     val txIdsWithItems: StateFlow<Set<Long>> =
         db.lineItems().observeTxIdsWithItems().map { it.toSet() }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+    /** 全部商品明细：算消费习惯（配送费、常买的东西）用 */
+    val allItems: StateFlow<List<LineItem>> =
+        db.lineItems().observeAll().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     /** 最近 7 天彻底识别失败的截图数 */
     val failedCount: StateFlow<Int> =
         db.rawEvents().observeFailedCount(System.currentTimeMillis() - 7 * 24 * 3600_000L)
@@ -149,7 +154,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 手动记一笔（现金、别人代付、没法截图的）。记完直接打开详情，可以接着补商品 */
     fun addManualTx(amountCents: Long, merchant: String?, category: String?, note: String?, onDone: (Long) -> Unit) = viewModelScope.launch {
         val now = System.currentTimeMillis()
-        val rule = merchant?.let { db.rules().get(it) }
+        val rule = merchant?.let { db.rules().get(it) ?: Brands.ruleFor(it, db.rules().all()) }
         val id = db.txs().insert(
             Tx(
                 createdAt = now, updatedAt = now, occurredAt = now, timeEstimated = false,
@@ -187,7 +192,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 db.chat().insert(
                     ChatMessage(
                         createdAt = System.currentTimeMillis(), role = "assistant", text = r.text, html = r.html,
-                        sql = r.sqls.joinToString("\n\n").ifEmpty { null },
+                        sql = r.sqls.joinToString("\n\n").ifEmpty { null }, action = r.action,
                     )
                 )
             } catch (e: Exception) {
@@ -202,6 +207,38 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 _chatBusy.value = false
             }
         }
+    }
+
+    /**
+     * 执行助手提议的改账（用户点了确认）。改了分类 / 必要性的商户顺便记成规则，以后同一商户自动沿用。
+     */
+    fun applyAction(m: ChatMessage) = viewModelScope.launch {
+        val action = m.action ?: return@launch
+        if (org.json.JSONObject(action).has("applied_at")) return@launch
+        val (ids, set) = Agent.parseAction(action) ?: return@launch
+        val now = System.currentTimeMillis()
+        val txs = db.txs().getMany(ids).filter { it.status != Tx.STATUS_VOID }
+        val category = set.optString("category").takeIf { set.has("category") }
+        val necessity = set.optString("necessity").takeIf { set.has("necessity") }
+        val note = if (set.has("note")) set.optString("note").ifBlank { null } else null
+        txs.forEach { t ->
+            db.txs().update(
+                t.copy(
+                    updatedAt = now,
+                    category = category ?: t.category,
+                    necessity = necessity ?: t.necessity,
+                    note = if (set.has("note")) note else t.note,
+                )
+            )
+        }
+        if (category != null || necessity != null) {
+            txs.mapNotNull { it.merchant }.distinct().forEach { mer ->
+                val old = db.rules().get(mer)
+                db.rules().upsert(MerchantRule(mer, category ?: old?.category, necessity ?: old?.necessity, now))
+            }
+        }
+        db.chat().update(m.copy(action = org.json.JSONObject(action).put("applied_at", now).put("applied_count", txs.size).toString()))
+        _message.value = "已修改 ${txs.size} 笔"
     }
 
     fun clearChat() = viewModelScope.launch { db.chat().clear() }
@@ -228,6 +265,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun importReceiptPhoto(file: File, targetTxId: Long?) = viewModelScope.launch {
         withContext(Dispatchers.IO) { Importer.importUris(getApplication(), listOf(Uri.fromFile(file)), "receipt_camera", targetTxId) }
         _message.value = if (targetTxId != null) "正在识别小票，商品明细稍后会出现在这一笔里" else "正在识别小票，稍后会出现在账本里"
+    }
+
+    /**
+     * 拍的商品实物。没指定补到哪一笔时：最近 6 小时里最近一笔还没明细的支出；没有就最近一笔支出。
+     */
+    fun importProductPhoto(file: File, targetTxId: Long?) = viewModelScope.launch {
+        val target = targetTxId ?: withContext(Dispatchers.IO) {
+            val since = System.currentTimeMillis() - 6 * 3600_000L
+            val recent = db.txs().expensesSince(since)
+            recent.firstOrNull { db.lineItems().count(it.id) == 0 } ?: recent.firstOrNull()
+        }?.id
+        if (target == null) {
+            file.delete()
+            _message.value = "最近 6 小时没有支出可以补。先记上这笔，再到详情里点“拍商品”"
+            return@launch
+        }
+        withContext(Dispatchers.IO) { Importer.importUris(getApplication(), listOf(Uri.fromFile(file)), "product_camera", target) }
+        _message.value = "正在认商品，稍后会补到" + (if (targetTxId == null) "最近一笔" else "这一笔") + "里"
     }
 
     fun restore(uri: Uri) = viewModelScope.launch {

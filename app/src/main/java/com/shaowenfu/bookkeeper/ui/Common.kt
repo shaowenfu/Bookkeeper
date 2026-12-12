@@ -47,6 +47,7 @@ internal fun sourceLabel(s: String) = when (s) {
     "gallery" -> "相册"
     "receipt_camera" -> "拍小票"
     "receipt_gallery" -> "相册小票"
+    "product_camera" -> "拍商品"
     else -> s
 }
 

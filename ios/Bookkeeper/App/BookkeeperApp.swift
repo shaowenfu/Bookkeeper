@@ -32,8 +32,18 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        guard response.actionIdentifier == Notifier.undoAction,
-              let ids = response.notification.request.content.userInfo["tx_ids"] as? [String] else { return }
-        await MainActor.run { Notifier.undo(txIds: ids) }
+        let info = response.notification.request.content.userInfo
+        let action = response.actionIdentifier
+        if action == Notifier.undoAction, let ids = info["tx_ids"] as? [String] {
+            await MainActor.run { Notifier.undo(txIds: ids) }
+            return
+        }
+        guard let txId = info["tx_id"] as? String else { return }
+        if action == Notifier.writeAction, let text = (response as? UNTextInputNotificationResponse)?.userText {
+            await MainActor.run { Notifier.addItems(txId: txId, text: text) }
+        } else if action.hasPrefix(Notifier.pickPrefix), let i = Int(action.dropFirst(Notifier.pickPrefix.count)),
+                  let names = info["suggestions"] as? [String], i < names.count {
+            await MainActor.run { Notifier.addItems(txId: txId, text: names[i]) }
+        }
     }
 }
