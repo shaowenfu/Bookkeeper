@@ -34,6 +34,8 @@ struct DeepSeekClient {
         throw DeepSeekError(message: "接口参数不兼容")
     }
 
+    private struct HTTPStatusError: Error { let code: Int; let body: String }
+
     private func send(model: String, system: String, user: String, images: [String], jsonMode: Bool, thinkingOff: Bool) async throws -> String {
         var content: [[String: Any]] = [["type": "text", "text": user]]
         for b64 in images {
